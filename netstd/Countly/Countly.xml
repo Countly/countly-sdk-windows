@@ -360,6 +360,17 @@
             application that sets PublishAot, and on some ahead-of-time compiled mobile runtimes.
             </summary>
         </member>
+        <member name="M:CountlySDK.Helpers.JsonStorage.XmlCollectionsRoundTrip">
+            <summary>
+            Returns whether the XML format reads the SDK's stored collections back. Some runtimes that cannot
+            generate code read XML correctly, while Native AOT writes collections it cannot read again.
+            </summary>
+        </member>
+        <member name="M:CountlySDK.Helpers.JsonStorage.XmlRoundTrip``1(``0)">
+            <summary>
+            Writes a value with DataContractSerializer to memory and reads it back.
+            </summary>
+        </member>
         <member name="M:CountlySDK.Helpers.JsonStorage.Serialize(System.Object)">
             <summary>
             Writes a value as JSON with the storage settings only, so the host application's
@@ -421,9 +432,10 @@
         </member>
         <member name="F:CountlySDK.Helpers.StorageNetStd.useJsonStorage">
             <summary>
-            True where the runtime cannot generate code, for example in a Native AOT application. State is then
-            stored as JSON in ".json" files, because DataContractSerializer cannot read collections back there,
-            and an XML file an earlier SDK version wrote is moved to JSON the first time it is loaded.
+            True where DataContractSerializer cannot read the SDK's collections back, for example in a Native AOT
+            application. State is then stored as JSON in ".json" files, and an XML file an earlier SDK version
+            wrote is moved to JSON the first time it is loaded. The XML check only runs where the runtime cannot
+            generate code, so every other application skips it.
             </summary>
         </member>
         <member name="M:CountlySDK.Helpers.StorageNetStd.JsonName(System.String)">

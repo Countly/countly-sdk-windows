@@ -48,6 +48,39 @@ namespace CountlySDK.Helpers
         }
 
         /// <summary>
+        /// Returns whether the XML format reads the SDK's stored collections back. Some runtimes that cannot
+        /// generate code read XML correctly, while Native AOT writes collections it cannot read again.
+        /// </summary>
+        internal static bool XmlCollectionsRoundTrip()
+        {
+            try {
+                List<CountlyEvent> events = new List<CountlyEvent> { new CountlyEvent("probe", 1, null, null, null, 0) };
+                Queue<StoredRequest> requests = new Queue<StoredRequest>();
+                requests.Enqueue(new StoredRequest("probe"));
+
+                List<CountlyEvent> readEvents = XmlRoundTrip(events);
+                Queue<StoredRequest> readRequests = XmlRoundTrip(requests);
+                return readEvents != null && readEvents.Count == 1 && readEvents[0].Key == "probe"
+                    && readRequests != null && readRequests.Count == 1 && readRequests.Peek().Request == "probe";
+            } catch (Exception) {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Writes a value with DataContractSerializer to memory and reads it back.
+        /// </summary>
+        private static T XmlRoundTrip<T>(T value) where T : class
+        {
+            DataContractSerializer serializer = new DataContractSerializer(typeof(T));
+            using (MemoryStream stream = new MemoryStream()) {
+                serializer.WriteObject(stream, value);
+                stream.Position = 0;
+                return serializer.ReadObject(stream) as T;
+            }
+        }
+
+        /// <summary>
         /// Writes a value as JSON with the storage settings only, so the host application's
         /// JsonConvert.DefaultSettings never change the stored format.
         /// </summary>

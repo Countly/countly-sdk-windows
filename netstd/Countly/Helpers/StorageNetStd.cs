@@ -44,11 +44,12 @@ namespace CountlySDK.Helpers
         internal virtual void closeStreamWriter(StreamWriter stream) { throw new NotImplementedException(); }
 
         /// <summary>
-        /// True where the runtime cannot generate code, for example in a Native AOT application. State is then
-        /// stored as JSON in ".json" files, because DataContractSerializer cannot read collections back there,
-        /// and an XML file an earlier SDK version wrote is moved to JSON the first time it is loaded.
+        /// True where DataContractSerializer cannot read the SDK's collections back, for example in a Native AOT
+        /// application. State is then stored as JSON in ".json" files, and an XML file an earlier SDK version
+        /// wrote is moved to JSON the first time it is loaded. The XML check only runs where the runtime cannot
+        /// generate code, so every other application skips it.
         /// </summary>
-        internal bool useJsonStorage = !JsonStorage.IsDynamicCodeSupported();
+        internal bool useJsonStorage = !JsonStorage.IsDynamicCodeSupported() && !JsonStorage.XmlCollectionsRoundTrip();
 
         /// <summary>
         /// Returns the name the JSON format stores the given SDK file under.
