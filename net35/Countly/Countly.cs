@@ -30,10 +30,10 @@ using CountlySDK.Entities;
 using CountlySDK.Entities.EntityBase;
 using CountlySDK.Helpers;
 
-#if RUNNING_ON_35
-//[assembly: InternalsVisibleTo("CountlyTest_35")]
-#elif RUNNING_ON_40
-//[assembly: InternalsVisibleTo("CountlyTest_45")]
+#if COUNTLY_TESTABLE && RUNNING_ON_35
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("CountlyTest_35")]
+#elif COUNTLY_TESTABLE && RUNNING_ON_40
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("CountlyTest_45")]
 #endif
 
 namespace CountlySDK
