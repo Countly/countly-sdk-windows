@@ -12,7 +12,7 @@
 * Added new queue functions "FlushQueues", "AttemptToSendStoredRequests", "ReplaceAllAppKeysInQueueWithCurrentAppKey" and "RemoveDifferentAppKeysFromQueue".
 * Added configuration option "EnableRequestCompression". Request bodies between 1 KB and 1 MB are then sent gzip-compressed, once the server's SDK Behavior Settings answer says it reads them.
 * The assembly version of "Countly.dll" now stays 26.1.0.0 in later releases, so "Countly.UI.WebView2" and other libraries built against SDK 26.1.0 or later work with every later SDK version on .NET Framework without binding redirects. The file version and the package version show the release.
-* Added support for Native AOT, with no app setting needed. Where the runtime cannot generate code (Native AOT, "PublishAot" apps, iOS builds without the interpreter), the SDK now stores data as JSON and moves data stored as XML by an earlier version on first launch. Other apps keep XML.
+* Added support for Native AOT, with no app setting needed. Where the runtime cannot read the XML storage format back, such as Native AOT apps, the SDK now stores data as JSON and moves data stored as XML by an earlier version on first launch. Other apps keep XML.
 
 * Mitigated an issue where, in apps running on .NET Core 3.1 or older, Windows 8.1, 10 and 11 were reported as Windows 8 (6.2.9200) when the app did not declare support for them in its manifest.
 * Mitigated an issue where the health check reported a request that got no answer, or a failed health check, remote config, behavior settings or feedback widget request, as the last failed request, and counted a health check the server did not confirm as an SDK warning.
