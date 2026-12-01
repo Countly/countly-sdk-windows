@@ -23,11 +23,15 @@ namespace TestProject_common
     public class RequestScenarioTests : IDisposable
     {
         private const string MASK = "<masked>";
+        // the records are written from the netstd build, and each build sends its own name
+        private const string RECORDED_SDK_NAME = "csharp-netstd";
         private static readonly string[] MaskedParams = { "timestamp", "hour", "dow", "tz", "sdk_version", "av", "rr", "checksum", "checksum256", "session_duration" };
         private static readonly string[] JsonParams = { "events", "metrics", "user_details", "crash", "consent", "hc" };
         private static readonly string[] MaskedEventFields = { "timestamp", "hour", "dow", "id", "pvid", "cvid", "peid" };
         // a view's duration, which this SDK sends in the segmentation
         private static readonly string[] MaskedViewSegments = { "dur" };
+        // the device fields only the .NET Framework builds read, left out so that their requests compare with the records
+        private static readonly string[] FrameworkOnlyDeviceFields = { "_resolution", "_ram_current", "_ram_total" };
         private static readonly string[] MaskedCrashFields = { "_error", "_run", "_os", "_os_version", "_resolution", "_density", "_locale", "_device", "_device_type", "_manufacture", "_manufacturer", "_cpu", "_opengl", "_ram_current", "_ram_total", "_disk_current", "_disk_total", "_bat", "_orientation", "_root", "_online", "_muted", "_background" };
 
         /// <summary>
@@ -88,8 +92,8 @@ namespace TestProject_common
             await AssertRequests("views", Config(), async server => {
                 await Countly.Instance.SessionBegin();
                 await Countly.Instance.RecordView("Home", TestHelper.Segm("source", "scenario"));
-                await HoldingUploads(() => Countly.Instance.RecordView("Settings"));
-                await HoldingUploads(() => Countly.Instance.SessionEnd());
+                await HoldingUploads(async () => await Countly.Instance.RecordView("Settings"));
+                await HoldingUploads(async () => await Countly.Instance.SessionEnd());
             });
         }
 
@@ -279,6 +283,8 @@ namespace TestProject_common
                 foreach (KeyValuePair<string, string> param in sentParams.OrderBy(p => p.Key, StringComparer.Ordinal)) {
                     if (MaskedParams.Contains(param.Key)) {
                         parameters[param.Key] = MASK;
+                    } else if (param.Key == "sdk_name" && param.Value == Countly.Instance.sdkName()) {
+                        parameters[param.Key] = RECORDED_SDK_NAME;
                     } else if (JsonParams.Contains(param.Key) && !string.IsNullOrEmpty(param.Value)) {
                         parameters[param.Key] = MaskedJson(param.Key, JToken.Parse(param.Value));
                     } else {
@@ -300,15 +306,32 @@ namespace TestProject_common
         private static JToken MaskedJson(string name, JToken value)
         {
             if ((name == "metrics" || name == "hc") && value is JObject metrics) {
+                WithoutFrameworkOnlyFields(metrics);
                 return Masked(metrics, metrics.Properties().Select(p => p.Name).ToArray());
             }
             if (name == "events" && value is JArray events) {
                 return new JArray(events.Select(MaskedEvent));
             }
             if (name == "crash" && value is JObject crash) {
-                return Masked(crash, MaskedCrashFields);
+                return Masked(WithoutFrameworkOnlyFields(crash), MaskedCrashFields);
             }
             return Sorted(value);
+        }
+
+        /// <summary>
+        /// Removes the device fields only the .NET Framework builds send when this is one of them, so that the netstd
+        /// build still has to match the records exactly.
+        /// </summary>
+        /// <param name="value">metrics, health check or crash object, changed in place</param>
+        /// <returns>the same object</returns>
+        private static JObject WithoutFrameworkOnlyFields(JObject value)
+        {
+            if (Countly.Instance.sdkName() != RECORDED_SDK_NAME) {
+                foreach (string key in FrameworkOnlyDeviceFields) {
+                    value.Remove(key);
+                }
+            }
+            return value;
         }
 
         /// <summary>

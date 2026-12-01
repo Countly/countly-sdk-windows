@@ -1,6 +1,9 @@
 ﻿using System.Threading.Tasks;
 using CountlySDK;
 using CountlySDK.Entities;
+using Xunit;
+
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
 
 namespace TestProject_common
 {
@@ -13,9 +16,14 @@ namespace TestProject_common
 
         public static async Task StartLegacyCountlySession(string serverUrl, string appKey, string appVersion)
         {
-            //reworked after removal of the deprecated function
-            CountlyConfig cc = new CountlyConfig() { serverUrl = serverUrl, appKey = appKey, appVersion = appVersion };
-            await Countly.Instance.Init(cc);
+            CountlyConfig config = new CountlyConfig {
+                serverUrl = serverUrl,
+                appKey = appKey,
+                appVersion = appVersion
+            };
+            config.DisableAutoSendUserDetails().DisableManualUserDetailsSave();
+
+            await Countly.Instance.Init(config);
             await Countly.Instance.SessionBegin();
         }
 

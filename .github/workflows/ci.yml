@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 jobs:
-  # Only the netstd SDK exposes its internals to the tests (COUNTLY_TESTABLE), which the shared test files need.
+  # The shared test files need the SDK's internals, which an unsigned SDK build exposes to its test project (COUNTLY_TESTABLE).
   core-tests:
     name: Core unit tests (netstd)
     runs-on: windows-latest
@@ -64,6 +64,70 @@ jobs:
         working-directory: netstd/CountlyTest_461/bin/Release
         run: '& "$env:RUNNER_TEMP/tools/xunit.runner.console/tools/net472/xunit.console.exe" CountlyTest_461.dll -nologo -notrait "Category=Stress" -notrait "Category=RealServer"'
 
+  # xunit 2 needs .NET Framework 4.5.2 or later, so a 4.6.2 test project runs the tests against each .NET Framework SDK build.
+  legacy-core-tests:
+    name: Core unit tests (${{ matrix.framework }})
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - framework: net35
+            test-project: CountlyTest_35
+          - framework: net45
+            test-project: CountlyTest_45
+    env:
+      FRAMEWORK: ${{ matrix.framework }}
+      TEST_PROJECT: ${{ matrix.test-project }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2.0.0
+
+      # The SDK builds against its own framework's reference assemblies and the test project against 4.6.2's, so they build one after the other.
+      - name: Build the SDK and the test project
+        shell: pwsh
+        run: |
+          # Fails the step on any failing command, not only on the last one.
+          $PSNativeCommandUseErrorActionPreference = $true
+          # The test project compiles ServerInfo.cs from a folder next to the repository, so CI puts the placeholder copy there.
+          New-Item -ItemType Directory -Force -Path ../countly-sdk-windows-server-info | Out-Null
+          Copy-Item countlyCommon/TestingRelated/ServerInfo.cs ../countly-sdk-windows-server-info/
+          nuget install "Microsoft.NETFramework.ReferenceAssemblies.$env:FRAMEWORK" -Version 1.0.3 -ExcludeVersion -OutputDirectory "$env:RUNNER_TEMP/refs"
+          nuget install Microsoft.NETFramework.ReferenceAssemblies.net462 -Version 1.0.3 -ExcludeVersion -OutputDirectory "$env:RUNNER_TEMP/refs"
+          nuget install xunit.runner.console -Version 2.4.1 -ExcludeVersion -OutputDirectory "$env:RUNNER_TEMP/tools"
+          nuget restore "$env:FRAMEWORK/Countly/packages.config" -PackagesDirectory "$env:FRAMEWORK/packages"
+          nuget restore "$env:FRAMEWORK/$env:TEST_PROJECT/packages.config" -PackagesDirectory "$env:FRAMEWORK/packages"
+          msbuild "$env:FRAMEWORK/Countly/Countly.csproj" /p:Configuration=Release /p:SignAssembly=false /p:DelaySign=false /p:GenerateDocumentationFile=false /v:minimal `
+            "/p:CustomAfterMicrosoftCommonTargets=$env:RUNNER_TEMP/refs/Microsoft.NETFramework.ReferenceAssemblies.$env:FRAMEWORK/build/Microsoft.NETFramework.ReferenceAssemblies.$env:FRAMEWORK.targets"
+          msbuild "$env:FRAMEWORK/$env:TEST_PROJECT/$env:TEST_PROJECT.csproj" /p:Configuration=Release /p:SignAssembly=false /p:DelaySign=false /p:GenerateDocumentationFile=false /p:BuildProjectReferences=false /v:minimal `
+            "/p:CustomAfterMicrosoftCommonTargets=$env:RUNNER_TEMP/refs/Microsoft.NETFramework.ReferenceAssemblies.net462/build/Microsoft.NETFramework.ReferenceAssemblies.net462.targets"
+
+      # Some tests wait until their requests are delivered to ServerInfo's URL, which this stand-in answers.
+      - name: Start the stand-in server
+        shell: pwsh
+        run: |
+          Start-Process -FilePath python -ArgumentList '.github/scripts/countly_stand_in_server.py', '18080' -WindowStyle Hidden
+          for ($try = 0; $try -lt 50; $try++) {
+            try {
+              Invoke-WebRequest -Uri http://127.0.0.1:18080/i -Method Post -UseBasicParsing | Out-Null
+              exit 0
+            } catch {
+              Start-Sleep -Milliseconds 200
+            }
+          }
+          Write-Output "::error title=Stand-in server::The stand-in server did not answer on port 18080."
+          exit 1
+
+      # The tests read their sample files relative to the working directory, so they run from the output folder.
+      - name: Run the tests
+        shell: pwsh
+        working-directory: ${{ matrix.framework }}/${{ matrix.test-project }}/bin/Release
+        run: '& "$env:RUNNER_TEMP/tools/xunit.runner.console/tools/net472/xunit.console.exe" "$env:TEST_PROJECT.dll" -nologo -notrait "Category=Stress" -notrait "Category=RealServer"'
+
   native-aot-tests:
     name: Native AOT feature tests (netstd)
     runs-on: windows-latest
@@ -88,6 +152,7 @@ jobs:
 
       - name: Run the feature launches
         run: aot-out/CountlyTestAot.exe
+
 
   feedback-ui-tests:
     name: Feedback + UI unit tests (net8.0-windows)

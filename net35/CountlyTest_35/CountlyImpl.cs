@@ -1,6 +1,9 @@
 ﻿using System.Threading.Tasks;
 using CountlySDK;
 using CountlySDK.Entities;
+using Xunit;
+
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
 
 namespace TestProject_common
 {
@@ -18,6 +21,7 @@ namespace TestProject_common
                 appKey = appKey,
                 appVersion = appVersion
             };
+            config.DisableAutoSendUserDetails().DisableManualUserDetailsSave();
 
             await Countly.Instance.Init(config);
             await Countly.Instance.SessionBegin();
