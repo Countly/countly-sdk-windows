@@ -228,7 +228,7 @@ namespace CountlySDK.Helpers
             try {
                 return copy();
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("[StorageNetStd] LoadFromFile, could not read the XML file [" + filename + "]. " + ex.ToString(), LogLevel.ERROR);
+                UtilityHelper.CountlyLogging("[StorageNetStd] LoadFromFile, could not read the XML file [" + filename + "]. " + ex, LogLevel.ERROR);
                 ModuleHealthCheck.Track("e503");
                 return null;
             }
@@ -257,7 +257,7 @@ namespace CountlySDK.Helpers
             try {
                 return IsFileExists(isolatedStorage, JsonName(filename));
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("[StorageNetStd] LoadFromFile, could not check the file [" + filename + "]. " + ex.ToString(), LogLevel.ERROR);
+                UtilityHelper.CountlyLogging("[StorageNetStd] LoadFromFile, could not check the file [" + filename + "]. " + ex, LogLevel.ERROR);
                 return false;
             }
         }
@@ -304,7 +304,7 @@ namespace CountlySDK.Helpers
                     }
                     return convert(json);
                 } catch (Exception ex) {
-                    UtilityHelper.CountlyLogging("[StorageNetStd] LoadFromFile, Problem while loading from file. " + ex.ToString(), LogLevel.ERROR);
+                    UtilityHelper.CountlyLogging("[StorageNetStd] LoadFromFile, Problem while loading from file. " + ex, LogLevel.ERROR);
                     ModuleHealthCheck.Track("e503");
                     return null;
                 }
