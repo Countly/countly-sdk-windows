@@ -64,6 +64,31 @@ jobs:
         working-directory: netstd/CountlyTest_461/bin/Release
         run: '& "$env:RUNNER_TEMP/tools/xunit.runner.console/tools/net472/xunit.console.exe" CountlyTest_461.dll -nologo -notrait "Category=Stress" -notrait "Category=RealServer"'
 
+  native-aot-tests:
+    name: Native AOT feature tests (netstd)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish the test app with Native AOT
+        run: >
+          dotnet publish netstd/CountlyTestAot/CountlyTestAot.csproj
+          -c Release
+          -r win-x64
+          -p:SignAssembly=false
+          -p:DelaySign=false
+          -o aot-out
+
+      - name: Run the feature launches
+        run: aot-out/CountlyTestAot.exe
+
   feedback-ui-tests:
     name: Feedback + UI unit tests (net8.0-windows)
     runs-on: windows-latest
