@@ -6,8 +6,11 @@ import sys
 import threading
 from urllib.parse import parse_qsl, urlsplit
 
-# GET answers with the query and form parameters of every other request
-# received so far, as a JSON list of objects. DELETE empties that list.
+# With --record, GET answers with the query and form parameters of every other
+# request received so far, as a JSON list of objects, and DELETE empties that list.
+# Without it the server only answers, so suites that do not read requests back
+# keep a server that holds no state and answers at once.
+RECORD = "--record" in sys.argv[2:]
 RECEIVED_PATH = "/stand-in/requests"
 FORM_TYPE = "application/x-www-form-urlencoded"
 received = []
@@ -15,12 +18,16 @@ received_lock = threading.Lock()
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
-    """Records each request and answers {"result":"Success"}."""
+    """Answers {"result":"Success"} and, with --record, records each request."""
 
     def answer(self):
-        """Reads the body, records the parameters, sends the answer."""
+        """Reads the body, records the parameters when recording, sends the answer."""
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
+        if not RECORD:
+            self.send_json(b'{"result":"Success"}')
+            return
+
         url = urlsplit(self.path)
         if url.path == RECEIVED_PATH:
             with received_lock:
@@ -38,11 +45,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_json(b'{"result":"Success"}')
 
     def send_json(self, body):
-        """Sends HTTP 200 with a JSON body that clients must not cache."""
+        """Sends HTTP 200 with a JSON body, which a recording server marks as not cacheable."""
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        if RECORD:
+            self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 

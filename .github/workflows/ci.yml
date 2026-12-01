@@ -223,7 +223,7 @@ jobs:
       - name: Start the stand-in server
         shell: pwsh
         run: |
-          Start-Process -FilePath python -ArgumentList '.github/scripts/countly_stand_in_server.py', '18080' -WindowStyle Hidden
+          Start-Process -FilePath python -ArgumentList '.github/scripts/countly_stand_in_server.py', '18080', '--record' -WindowStyle Hidden
           for ($try = 0; $try -lt 50; $try++) {
             try {
               Invoke-WebRequest -Uri http://127.0.0.1:18080/i -Method Post -UseBasicParsing | Out-Null
