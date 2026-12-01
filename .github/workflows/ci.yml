@@ -129,9 +129,19 @@ jobs:
         run: '& "$env:RUNNER_TEMP/tools/xunit.runner.console/tools/net472/xunit.console.exe" "$env:TEST_PROJECT.dll" -nologo -notrait "Category=Stress" -notrait "Category=RealServer"'
 
   native-aot-tests:
-    name: Native AOT feature tests (netstd)
+    name: Native AOT feature tests (${{ matrix.framework }})
     runs-on: windows-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - framework: net8.0
+            sdk: '8.0.x'
+          - framework: net11.0
+            sdk: '11.0.x'
+    env:
+      AOT_TEST_FRAMEWORK: ${{ matrix.framework }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -139,15 +149,17 @@ jobs:
 
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: ${{ matrix.sdk }}
 
       - name: Publish the test app with Native AOT
+        shell: pwsh
         run: >
           dotnet publish netstd/CountlyTestAot/CountlyTestAot.csproj
           -c Release
           -r win-x64
           -p:SignAssembly=false
           -p:DelaySign=false
+          -p:AotTestFramework=$env:AOT_TEST_FRAMEWORK
           -o aot-out
 
       - name: Run the feature launches
