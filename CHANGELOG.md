@@ -1,4 +1,4 @@
-## 26.8.0
+## 26.12.0
 * Added content triggers. While the content zone is entered, an event, view, session, user property, recorded exception or consent change that starts a journey or campaign with content now requests that content immediately. Turn them off with "DisableAutoContentTriggers()" on the config.
 * Added support for journey trigger views set in SDK behavior settings.
 * Improved journey trigger events set in SDK behavior settings. They now request content immediately, the same way as content triggers.
