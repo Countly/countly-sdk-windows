@@ -49,7 +49,7 @@ namespace CountlySDK.Helpers
         /// wrote is moved to JSON the first time it is loaded. The XML check only runs where the runtime cannot
         /// generate code, so every other application skips it.
         /// </summary>
-        internal bool useJsonStorage = !JsonStorage.IsDynamicCodeSupported() && !JsonStorage.XmlCollectionsRoundTrip();
+        internal bool useJsonStorage = StorageFormat.UseJson();
 
         /// <summary>
         /// Returns the name the JSON format stores the given SDK file under.
