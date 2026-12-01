@@ -43,6 +43,9 @@
   <PropertyGroup>
     <SignAssembly>true</SignAssembly>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(SignAssembly)' != 'true'">
+    <DefineConstants>$(DefineConstants);COUNTLY_TESTABLE</DefineConstants>
+  </PropertyGroup>
   <PropertyGroup>
     <AssemblyOriginatorKeyFile>CountlyWinSDKStrongNameKey.pfx</AssemblyOriginatorKeyFile>
   </PropertyGroup>

@@ -333,7 +333,7 @@ namespace TestProject_common
                 CountlyConfig cc = ConfigFor(server);
                 cc.DisableSDKBehaviorSettingsUpdates();
                 await Countly.Instance.Init(cc);
-                Task recording = Countly.RecordEvent("held_event");
+                var recording = Countly.RecordEvent("held_event");
                 Assert.True(WaitFor(() => server.Requests.Any(request => request.Body.Contains("held_event"))));
 
                 await Countly.Instance.ChangeAppKey(NEW_APP_KEY);
@@ -366,7 +366,7 @@ namespace TestProject_common
                 CountlyConfig cc = ConfigFor(server);
                 cc.DisableSDKBehaviorSettingsUpdates();
                 await Countly.Instance.Init(cc);
-                Task recording = Countly.RecordException("held_crash");
+                var recording = Countly.RecordException("held_crash");
                 Assert.True(WaitFor(() => server.Requests.Any(request => request.Body.Contains("held_crash"))));
 
                 await Countly.Instance.ChangeAppKey(NEW_APP_KEY);
@@ -550,7 +550,7 @@ namespace TestProject_common
                 CountlyConfig cc = ConfigFor(server);
                 cc.DisableSDKBehaviorSettingsUpdates();
                 await Countly.Instance.Init(cc);
-                Task onItsWay = Countly.Instance.SetLocation(null, null, null, "on_its_way");
+                var onItsWay = Countly.Instance.SetLocation(null, null, null, "on_its_way");
                 Assert.True(WaitFor(() => server.Requests.Any(request => request.Body.Contains("city=on_its_way"))));
 
                 await queueOperation();
