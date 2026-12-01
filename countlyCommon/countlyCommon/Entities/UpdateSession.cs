@@ -44,6 +44,6 @@ namespace CountlySDK.Entities
         }
 
         [JsonConstructor]
-        private UpdateSession() { }
+        internal UpdateSession() { }
     }
 }

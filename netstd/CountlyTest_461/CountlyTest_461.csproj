@@ -150,6 +150,7 @@
     </Compile>
     <Compile Include="CountlyImpl.cs" />
     <Compile Include="DeviceOsVersionTests.cs" />
+    <Compile Include="JsonStorageTests.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>
