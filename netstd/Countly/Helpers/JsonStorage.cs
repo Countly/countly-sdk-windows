@@ -35,11 +35,16 @@ namespace CountlySDK.Helpers
         /// </summary>
         internal static bool IsDynamicCodeSupported()
         {
-            // RuntimeFeature.IsDynamicCodeSupported is not part of netstandard2.0, so it is read by name.
-            Type runtimeFeature = Type.GetType("System.Runtime.CompilerServices.RuntimeFeature");
-            PropertyInfo property = runtimeFeature?.GetProperty("IsDynamicCodeSupported", BindingFlags.Public | BindingFlags.Static);
-            object value = property?.GetValue(null);
-            return !(value is bool supported) || supported;
+            // RuntimeFeature.IsDynamicCodeSupported is not part of netstandard2.0, so it is read by name. A runtime
+            // that cannot answer (no such property, or reflection metadata missing) keeps the XML format.
+            try {
+                Type runtimeFeature = Type.GetType("System.Runtime.CompilerServices.RuntimeFeature");
+                PropertyInfo property = runtimeFeature?.GetProperty("IsDynamicCodeSupported", BindingFlags.Public | BindingFlags.Static);
+                object value = property?.GetValue(null);
+                return !(value is bool supported) || supported;
+            } catch (Exception) {
+                return true;
+            }
         }
 
         /// <summary>

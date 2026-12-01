@@ -254,7 +254,13 @@ namespace CountlyTestAot
                 Check("backend mode", "user properties", user != null && Has(user.Get("user_details"), "level"), user?.Get("user_details"));
                 Check("backend mode", "view", WaitForView(server, "aot_backend_view") != null, null);
                 Check("backend mode", "device ID merge", server.WaitFor(r => r.Get("old_device_id") == "backend-device" && r.Get("device_id") == "backend-device-2") != null, null);
-                Check("backend mode", "direct request", server.WaitFor(r => r.Get("aot_direct") == "1") != null, null);
+                CapturedRequest direct = server.WaitFor(r => r.Get("aot_direct") == "1", 3000);
+                if (direct == null) {
+                    // A request queued while another upload runs is sent by the next upload trigger.
+                    await Countly.Instance.AttemptToSendStoredRequests();
+                    direct = server.WaitFor(r => r.Get("aot_direct") == "1");
+                }
+                Check("backend mode", "direct request", direct != null, null);
             }
         }
 
