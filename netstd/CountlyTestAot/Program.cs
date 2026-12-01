@@ -282,9 +282,7 @@ namespace CountlyTestAot
         /// </summary>
         private static JObject WaitForEvent(StandInServer server, string key, int timeoutMs = 15000)
         {
-            JObject found = null;
-            server.WaitFor(r => (found = FindEvent(r, key, null)) != null, timeoutMs);
-            return found;
+            return WaitForMatch(server, r => FindEvent(r, key, null), timeoutMs);
         }
 
         /// <summary>
@@ -292,9 +290,16 @@ namespace CountlyTestAot
         /// </summary>
         private static JObject WaitForView(StandInServer server, string name, int timeoutMs = 15000)
         {
-            JObject found = null;
-            server.WaitFor(r => (found = FindEvent(r, "[CLY]_view", name)) != null, timeoutMs);
-            return found;
+            return WaitForMatch(server, r => FindEvent(r, "[CLY]_view", name), timeoutMs);
+        }
+
+        /// <summary>
+        /// Waits for a request in which the finder locates an event, and returns that event, or null after the timeout.
+        /// </summary>
+        private static JObject WaitForMatch(StandInServer server, Func<CapturedRequest, JObject> find, int timeoutMs)
+        {
+            CapturedRequest request = server.WaitFor(r => find(r) != null, timeoutMs);
+            return request == null ? null : find(request);
         }
 
         /// <summary>
