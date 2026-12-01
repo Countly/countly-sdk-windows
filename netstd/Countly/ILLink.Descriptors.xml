@@ -1,0 +1,4 @@
+<linker>
+  <!-- Trimming and Native AOT keep every SDK type and member, because Newtonsoft.Json reads and writes them through reflection. -->
+  <assembly fullname="Countly" preserve="all" />
+</linker>
