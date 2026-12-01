@@ -49,7 +49,7 @@ namespace CountlySDK.Entities
         /// Needed for JSON deserialization
         /// </summary>
         [JsonConstructor]
-        private BeginSession()
+        internal BeginSession()
         { }
     }
 }

@@ -128,6 +128,150 @@ jobs:
         working-directory: ${{ matrix.framework }}/${{ matrix.test-project }}/bin/Release
         run: '& "$env:RUNNER_TEMP/tools/xunit.runner.console/tools/net472/xunit.console.exe" "$env:TEST_PROJECT.dll" -nologo -notrait "Category=Stress" -notrait "Category=RealServer"'
 
+  native-aot-tests:
+    name: Native AOT feature tests (${{ matrix.framework }})
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - framework: net8.0
+            sdk: '8.0.x'
+          - framework: net11.0
+            sdk: '11.0.x'
+    env:
+      AOT_TEST_FRAMEWORK: ${{ matrix.framework }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: ${{ matrix.sdk }}
+
+      - name: Publish the test app with Native AOT
+        shell: pwsh
+        run: >
+          dotnet publish netstd/CountlyTestAot/CountlyTestAot.csproj
+          -c Release
+          -r win-x64
+          -p:SignAssembly=false
+          -p:DelaySign=false
+          -p:AotTestFramework=$env:AOT_TEST_FRAMEWORK
+          -o aot-out
+
+      - name: Run the feature launches
+        run: aot-out/CountlyTestAot.exe
+
+  # UWP Release builds compile with .NET Native. windows-2022 has the UWP workload and the Windows 10 SDK 10.0.19041 the
+  # app targets; the windows-latest image (Visual Studio 2026) has neither that SDK nor the UWP .NET Native tooling listed.
+  uwp-native-tests:
+    name: UWP feature tests (.NET Native)
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      STAND_IN_URL: http://127.0.0.1:18080
+      UNREACHABLE_URL: http://127.0.0.1:18081
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2.0.0
+
+      # A throwaway certificate whose subject matches the manifest's publisher signs the package, and the runner trusts it.
+      - name: Build the signed test app package (Release x64, .NET Native)
+        shell: pwsh
+        run: |
+          # Fails the step on any failing command, not only on the last one.
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=CountlyTestUwp' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My `
+            -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+          Export-Certificate -Cert $cert -FilePath "$env:RUNNER_TEMP/uwp-test.cer" | Out-Null
+          Import-Certificate -FilePath "$env:RUNNER_TEMP/uwp-test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          msbuild netstd/CountlyTestUwp/CountlyTestUwp.csproj /restore /p:Configuration=Release /p:Platform=x64 `
+            /p:SignAssembly=false /p:DelaySign=false /p:GenerateDocumentationFile=false `
+            /p:AppxBundle=Never /p:UapAppxPackageBuildMode=SideloadOnly /p:GenerateAppxPackageOnBuild=true `
+            "/p:AppxPackageDir=$env:RUNNER_TEMP/uwp-package/" "/p:PackageCertificateThumbprint=$($cert.Thumbprint)" `
+            /v:minimal "/flp:logfile=$env:RUNNER_TEMP/uwp-build.log;verbosity=normal"
+
+      # The package runs on the .NET Native runtime only when it was compiled with .NET Native; a JIT build depends on Microsoft.NET.CoreRuntime instead.
+      # The Appx cmdlets load only in Windows PowerShell, so the steps that use them run there.
+      - name: Install the test app
+        shell: powershell
+        run: |
+          $packages = Get-ChildItem "$env:RUNNER_TEMP/uwp-package" -Recurse -Include *.appx, *.msix
+          $app = $packages | Where-Object { $_.FullName -notmatch '\\Dependencies\\' } | Select-Object -First 1
+          $dependencies = $packages | Where-Object { $_.FullName -match '\\Dependencies\\x64\\' }
+          Write-Output "Package: $($app.FullName)"
+          Write-Output "Dependencies: $($dependencies.Name -join ', ')"
+          Add-AppxPackage -Path $app.FullName -DependencyPath $dependencies.FullName
+          $installed = Get-AppxPackage -Name CountlyTestUwp
+          Write-Output "Installed $($installed.PackageFullName), depends on: $($installed.Dependencies.Name -join ', ')"
+          Write-Output "Package files: $((Get-ChildItem $installed.InstallLocation -Name) -join ', ')"
+          if (-not ($installed.Dependencies.Name -like 'Microsoft.NET.Native.Runtime.*')) {
+            Write-Output "::error title=.NET Native::The installed package does not run on the .NET Native runtime."
+            exit 1
+          }
+          # A UWP app reaches the stand-in server on 127.0.0.1 only with a loopback exemption.
+          CheckNetIsolation.exe LoopbackExempt -a "-n=$($installed.PackageFamilyName)"
+          exit $LASTEXITCODE
+
+      - name: Start the stand-in server
+        shell: pwsh
+        run: |
+          Start-Process -FilePath python -ArgumentList '.github/scripts/countly_stand_in_server.py', '18080', '--record' -WindowStyle Hidden
+          for ($try = 0; $try -lt 50; $try++) {
+            try {
+              Invoke-WebRequest -Uri http://127.0.0.1:18080/i -Method Post -UseBasicParsing | Out-Null
+              exit 0
+            } catch {
+              Start-Sleep -Milliseconds 200
+            }
+          }
+          Write-Output "::error title=Stand-in server::The stand-in server did not answer on port 18080."
+          exit 1
+
+      # Nothing listens on the unreachable URL, so the SDK has to store everything the first launch records.
+      - name: Launch 1, offline
+        shell: powershell
+        run: .github/scripts/uwp_launch.ps1 -PackageName CountlyTestUwp -Launch offline -ServerUrl $env:UNREACHABLE_URL
+
+      - name: Launch 2, online
+        shell: powershell
+        run: .github/scripts/uwp_launch.ps1 -PackageName CountlyTestUwp -Launch online -ServerUrl $env:STAND_IN_URL
+
+      - name: Launch 3, backend mode
+        shell: powershell
+        run: .github/scripts/uwp_launch.ps1 -PackageName CountlyTestUwp -Launch backend -ServerUrl $env:STAND_IN_URL
+
+      - name: Show the app's stored files
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          $installed = Get-AppxPackage -Name CountlyTestUwp
+          if ($installed) {
+            Get-ChildItem (Join-Path $env:LOCALAPPDATA "Packages\$($installed.PackageFamilyName)") -Recurse -File | ForEach-Object { $_.FullName }
+          }
+
+      - name: Show the Application event log errors
+        if: ${{ failure() }}
+        shell: pwsh
+        run: |
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2; StartTime = (Get-Date).AddHours(-1) } -MaxEvents 30 -ErrorAction SilentlyContinue |
+            Format-List TimeCreated, ProviderName, Id, Message
+
+      - name: Upload the build log
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: uwp-build-log
+          path: ${{ runner.temp }}/uwp-build.log
+          if-no-files-found: ignore
+
+
   feedback-ui-tests:
     name: Feedback + UI unit tests (net8.0-windows)
     runs-on: windows-latest

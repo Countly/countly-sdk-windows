@@ -1893,10 +1893,10 @@ namespace CountlySDK.CountlyCommon
 
             if (!Configuration.backendMode) {
                 lock (sync) {
-                    StoredRequests = Storage.Instance.LoadFromFile<Queue<StoredRequest>>(storedRequestsFilename).Result ?? new Queue<StoredRequest>();
-                    Events = Storage.Instance.LoadFromFile<List<CountlyEvent>>(eventsFilename).Result ?? new List<CountlyEvent>();
-                    Sessions = Storage.Instance.LoadFromFile<List<SessionEvent>>(sessionsFilename).Result ?? new List<SessionEvent>();
-                    Exceptions = Storage.Instance.LoadFromFile<List<ExceptionEvent>>(exceptionsFilename).Result ?? new List<ExceptionEvent>();
+                    StoredRequests = Storage.Instance.LoadQueueFromFile<StoredRequest>(storedRequestsFilename).Result ?? new Queue<StoredRequest>();
+                    Events = Storage.Instance.LoadListFromFile<CountlyEvent>(eventsFilename).Result ?? new List<CountlyEvent>();
+                    Sessions = Storage.Instance.LoadListFromFile<SessionEvent>(sessionsFilename).Result ?? new List<SessionEvent>();
+                    Exceptions = Storage.Instance.LoadListFromFile<ExceptionEvent>(exceptionsFilename).Result ?? new List<ExceptionEvent>();
                 }
             } else {
                 lock (sync) {
