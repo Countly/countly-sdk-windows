@@ -1,3 +1,8 @@
+## XX.XX.XX
+* Added support for Native AOT, with no app setting needed. Where the runtime cannot generate code (Native AOT, "PublishAot" apps, iOS builds without the interpreter), the SDK now stores data as JSON and moves data stored as XML by an earlier version on first launch. Other apps keep XML.
+
+* Mitigated an issue where, in an app published with Native AOT, events, views, crashes and user details were sent with empty content, and the SDK could crash on the next launch.
+
 ## 26.8.0
 * Added content triggers. While the content zone is entered, an event, view, session, user property, recorded exception or consent change that starts a journey or campaign with content now requests that content immediately. Turn them off with "DisableAutoContentTriggers()" on the config.
 * Added support for journey trigger views set in SDK behavior settings.
