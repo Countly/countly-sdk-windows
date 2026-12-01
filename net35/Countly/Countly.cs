@@ -30,10 +30,10 @@ using CountlySDK.Entities;
 using CountlySDK.Entities.EntityBase;
 using CountlySDK.Helpers;
 
-#if RUNNING_ON_35
-//[assembly: InternalsVisibleTo("CountlyTest_35")]
-#elif RUNNING_ON_40
-//[assembly: InternalsVisibleTo("CountlyTest_45")]
+#if COUNTLY_TESTABLE && RUNNING_ON_35
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("CountlyTest_35")]
+#elif COUNTLY_TESTABLE && RUNNING_ON_40
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("CountlyTest_45")]
 #endif
 
 namespace CountlySDK
@@ -108,7 +108,11 @@ namespace CountlySDK
 
         public override async Task Init(CountlyConfig config)
         {
-            if (IsInitialized()) { return; }
+            if (IsInitialized()) {
+                UtilityHelper.CountlyLogging("[Countly] Init, the SDK is already initialized, the call is ignored", LogLevel.WARNING);
+                ModuleHealthCheck.Track("w110");
+                return;
+            }
 
             if (config == null) {
                 UtilityHelper.CountlyLogging("[Countly] Init, object can not be null while initializing Countly");

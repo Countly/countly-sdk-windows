@@ -1,18 +1,284 @@
 name: CI
 
 on:
+  push:
+    branches:
+      - master
+      - staging
   pull_request:
     branches:
+      - master
       - staging
 
+permissions:
+  contents: read
+
 jobs:
+  # The shared test files need the SDK's internals, which an unsigned SDK build exposes to its test project (COUNTLY_TESTABLE).
+  core-tests:
+    name: Core unit tests (netstd)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2.0.0
+
+      # The .NET Framework 4.6.2 test project builds against Microsoft's reference assembly package, not the runner image's targeting pack.
+      - name: Build the test project
+        shell: pwsh
+        run: |
+          # Fails the step on any failing command, not only on the last one.
+          $PSNativeCommandUseErrorActionPreference = $true
+          # The test project compiles ServerInfo.cs from a folder next to the repository, so CI puts the placeholder copy there.
+          New-Item -ItemType Directory -Force -Path ../countly-sdk-windows-server-info | Out-Null
+          Copy-Item countlyCommon/TestingRelated/ServerInfo.cs ../countly-sdk-windows-server-info/
+          nuget install Microsoft.NETFramework.ReferenceAssemblies.net462 -Version 1.0.3 -ExcludeVersion -OutputDirectory "$env:RUNNER_TEMP/refs"
+          nuget install xunit.runner.console -Version 2.4.1 -ExcludeVersion -OutputDirectory "$env:RUNNER_TEMP/tools"
+          nuget restore netstd/CountlyTest_461/packages.config -PackagesDirectory netstd/packages
+          dotnet restore netstd/Countly/Countly.csproj
+          msbuild netstd/CountlyTest_461/CountlyTest_461.csproj /p:Configuration=Release /p:SignAssembly=false /p:DelaySign=false /p:GenerateDocumentationFile=false /v:minimal `
+            "/p:CustomAfterMicrosoftCommonTargets=$env:RUNNER_TEMP/refs/Microsoft.NETFramework.ReferenceAssemblies.net462/build/Microsoft.NETFramework.ReferenceAssemblies.net462.targets"
+
+      # Some tests wait until their requests are delivered to ServerInfo's URL, which this stand-in answers.
+      - name: Start the stand-in server
+        shell: pwsh
+        run: |
+          Start-Process -FilePath python -ArgumentList '.github/scripts/countly_stand_in_server.py', '18080' -WindowStyle Hidden
+          for ($try = 0; $try -lt 50; $try++) {
+            try {
+              Invoke-WebRequest -Uri http://127.0.0.1:18080/i -Method Post -UseBasicParsing | Out-Null
+              exit 0
+            } catch {
+              Start-Sleep -Milliseconds 200
+            }
+          }
+          Write-Output "::error title=Stand-in server::The stand-in server did not answer on port 18080."
+          exit 1
+
+      # The tests read their sample files relative to the working directory, so they run from the output folder.
+      - name: Run the tests
+        shell: pwsh
+        working-directory: netstd/CountlyTest_461/bin/Release
+        run: '& "$env:RUNNER_TEMP/tools/xunit.runner.console/tools/net472/xunit.console.exe" CountlyTest_461.dll -nologo -notrait "Category=Stress" -notrait "Category=RealServer"'
+
+  # xunit 2 needs .NET Framework 4.5.2 or later, so a 4.6.2 test project runs the tests against each .NET Framework SDK build.
+  legacy-core-tests:
+    name: Core unit tests (${{ matrix.framework }})
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - framework: net35
+            test-project: CountlyTest_35
+          - framework: net45
+            test-project: CountlyTest_45
+    env:
+      FRAMEWORK: ${{ matrix.framework }}
+      TEST_PROJECT: ${{ matrix.test-project }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2.0.0
+
+      # The SDK builds against its own framework's reference assemblies and the test project against 4.6.2's, so they build one after the other.
+      - name: Build the SDK and the test project
+        shell: pwsh
+        run: |
+          # Fails the step on any failing command, not only on the last one.
+          $PSNativeCommandUseErrorActionPreference = $true
+          # The test project compiles ServerInfo.cs from a folder next to the repository, so CI puts the placeholder copy there.
+          New-Item -ItemType Directory -Force -Path ../countly-sdk-windows-server-info | Out-Null
+          Copy-Item countlyCommon/TestingRelated/ServerInfo.cs ../countly-sdk-windows-server-info/
+          nuget install "Microsoft.NETFramework.ReferenceAssemblies.$env:FRAMEWORK" -Version 1.0.3 -ExcludeVersion -OutputDirectory "$env:RUNNER_TEMP/refs"
+          nuget install Microsoft.NETFramework.ReferenceAssemblies.net462 -Version 1.0.3 -ExcludeVersion -OutputDirectory "$env:RUNNER_TEMP/refs"
+          nuget install xunit.runner.console -Version 2.4.1 -ExcludeVersion -OutputDirectory "$env:RUNNER_TEMP/tools"
+          nuget restore "$env:FRAMEWORK/Countly/packages.config" -PackagesDirectory "$env:FRAMEWORK/packages"
+          nuget restore "$env:FRAMEWORK/$env:TEST_PROJECT/packages.config" -PackagesDirectory "$env:FRAMEWORK/packages"
+          msbuild "$env:FRAMEWORK/Countly/Countly.csproj" /p:Configuration=Release /p:SignAssembly=false /p:DelaySign=false /p:GenerateDocumentationFile=false /v:minimal `
+            "/p:CustomAfterMicrosoftCommonTargets=$env:RUNNER_TEMP/refs/Microsoft.NETFramework.ReferenceAssemblies.$env:FRAMEWORK/build/Microsoft.NETFramework.ReferenceAssemblies.$env:FRAMEWORK.targets"
+          msbuild "$env:FRAMEWORK/$env:TEST_PROJECT/$env:TEST_PROJECT.csproj" /p:Configuration=Release /p:SignAssembly=false /p:DelaySign=false /p:GenerateDocumentationFile=false /p:BuildProjectReferences=false /v:minimal `
+            "/p:CustomAfterMicrosoftCommonTargets=$env:RUNNER_TEMP/refs/Microsoft.NETFramework.ReferenceAssemblies.net462/build/Microsoft.NETFramework.ReferenceAssemblies.net462.targets"
+
+      # Some tests wait until their requests are delivered to ServerInfo's URL, which this stand-in answers.
+      - name: Start the stand-in server
+        shell: pwsh
+        run: |
+          Start-Process -FilePath python -ArgumentList '.github/scripts/countly_stand_in_server.py', '18080' -WindowStyle Hidden
+          for ($try = 0; $try -lt 50; $try++) {
+            try {
+              Invoke-WebRequest -Uri http://127.0.0.1:18080/i -Method Post -UseBasicParsing | Out-Null
+              exit 0
+            } catch {
+              Start-Sleep -Milliseconds 200
+            }
+          }
+          Write-Output "::error title=Stand-in server::The stand-in server did not answer on port 18080."
+          exit 1
+
+      # The tests read their sample files relative to the working directory, so they run from the output folder.
+      - name: Run the tests
+        shell: pwsh
+        working-directory: ${{ matrix.framework }}/${{ matrix.test-project }}/bin/Release
+        run: '& "$env:RUNNER_TEMP/tools/xunit.runner.console/tools/net472/xunit.console.exe" "$env:TEST_PROJECT.dll" -nologo -notrait "Category=Stress" -notrait "Category=RealServer"'
+
+  native-aot-tests:
+    name: Native AOT feature tests (${{ matrix.framework }})
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - framework: net8.0
+            sdk: '8.0.x'
+          - framework: net11.0
+            sdk: '11.0.x'
+    env:
+      AOT_TEST_FRAMEWORK: ${{ matrix.framework }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: ${{ matrix.sdk }}
+
+      - name: Publish the test app with Native AOT
+        shell: pwsh
+        run: >
+          dotnet publish netstd/CountlyTestAot/CountlyTestAot.csproj
+          -c Release
+          -r win-x64
+          -p:SignAssembly=false
+          -p:DelaySign=false
+          -p:AotTestFramework=$env:AOT_TEST_FRAMEWORK
+          -o aot-out
+
+      - name: Run the feature launches
+        run: aot-out/CountlyTestAot.exe
+
+  # UWP Release builds compile with .NET Native. windows-2022 has the UWP workload and the Windows 10 SDK 10.0.19041 the
+  # app targets; the windows-latest image (Visual Studio 2026) has neither that SDK nor the UWP .NET Native tooling listed.
+  uwp-native-tests:
+    name: UWP feature tests (.NET Native)
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      STAND_IN_URL: http://127.0.0.1:18080
+      UNREACHABLE_URL: http://127.0.0.1:18081
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2.0.0
+
+      # A throwaway certificate whose subject matches the manifest's publisher signs the package, and the runner trusts it.
+      - name: Build the signed test app package (Release x64, .NET Native)
+        shell: pwsh
+        run: |
+          # Fails the step on any failing command, not only on the last one.
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=CountlyTestUwp' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My `
+            -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+          Export-Certificate -Cert $cert -FilePath "$env:RUNNER_TEMP/uwp-test.cer" | Out-Null
+          Import-Certificate -FilePath "$env:RUNNER_TEMP/uwp-test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          msbuild netstd/CountlyTestUwp/CountlyTestUwp.csproj /restore /p:Configuration=Release /p:Platform=x64 `
+            /p:SignAssembly=false /p:DelaySign=false /p:GenerateDocumentationFile=false `
+            /p:AppxBundle=Never /p:UapAppxPackageBuildMode=SideloadOnly /p:GenerateAppxPackageOnBuild=true `
+            "/p:AppxPackageDir=$env:RUNNER_TEMP/uwp-package/" "/p:PackageCertificateThumbprint=$($cert.Thumbprint)" `
+            /v:minimal "/flp:logfile=$env:RUNNER_TEMP/uwp-build.log;verbosity=normal"
+
+      # The package runs on the .NET Native runtime only when it was compiled with .NET Native; a JIT build depends on Microsoft.NET.CoreRuntime instead.
+      # The Appx cmdlets load only in Windows PowerShell, so the steps that use them run there.
+      - name: Install the test app
+        shell: powershell
+        run: |
+          $packages = Get-ChildItem "$env:RUNNER_TEMP/uwp-package" -Recurse -Include *.appx, *.msix
+          $app = $packages | Where-Object { $_.FullName -notmatch '\\Dependencies\\' } | Select-Object -First 1
+          $dependencies = $packages | Where-Object { $_.FullName -match '\\Dependencies\\x64\\' }
+          Write-Output "Package: $($app.FullName)"
+          Write-Output "Dependencies: $($dependencies.Name -join ', ')"
+          Add-AppxPackage -Path $app.FullName -DependencyPath $dependencies.FullName
+          $installed = Get-AppxPackage -Name CountlyTestUwp
+          Write-Output "Installed $($installed.PackageFullName), depends on: $($installed.Dependencies.Name -join ', ')"
+          Write-Output "Package files: $((Get-ChildItem $installed.InstallLocation -Name) -join ', ')"
+          if (-not ($installed.Dependencies.Name -like 'Microsoft.NET.Native.Runtime.*')) {
+            Write-Output "::error title=.NET Native::The installed package does not run on the .NET Native runtime."
+            exit 1
+          }
+          # A UWP app reaches the stand-in server on 127.0.0.1 only with a loopback exemption.
+          CheckNetIsolation.exe LoopbackExempt -a "-n=$($installed.PackageFamilyName)"
+          exit $LASTEXITCODE
+
+      - name: Start the stand-in server
+        shell: pwsh
+        run: |
+          Start-Process -FilePath python -ArgumentList '.github/scripts/countly_stand_in_server.py', '18080', '--record' -WindowStyle Hidden
+          for ($try = 0; $try -lt 50; $try++) {
+            try {
+              Invoke-WebRequest -Uri http://127.0.0.1:18080/i -Method Post -UseBasicParsing | Out-Null
+              exit 0
+            } catch {
+              Start-Sleep -Milliseconds 200
+            }
+          }
+          Write-Output "::error title=Stand-in server::The stand-in server did not answer on port 18080."
+          exit 1
+
+      # Nothing listens on the unreachable URL, so the SDK has to store everything the first launch records.
+      - name: Launch 1, offline
+        shell: powershell
+        run: .github/scripts/uwp_launch.ps1 -PackageName CountlyTestUwp -Launch offline -ServerUrl $env:UNREACHABLE_URL
+
+      - name: Launch 2, online
+        shell: powershell
+        run: .github/scripts/uwp_launch.ps1 -PackageName CountlyTestUwp -Launch online -ServerUrl $env:STAND_IN_URL
+
+      - name: Launch 3, backend mode
+        shell: powershell
+        run: .github/scripts/uwp_launch.ps1 -PackageName CountlyTestUwp -Launch backend -ServerUrl $env:STAND_IN_URL
+
+      - name: Show the app's stored files
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          $installed = Get-AppxPackage -Name CountlyTestUwp
+          if ($installed) {
+            Get-ChildItem (Join-Path $env:LOCALAPPDATA "Packages\$($installed.PackageFamilyName)") -Recurse -File | ForEach-Object { $_.FullName }
+          }
+
+      - name: Show the Application event log errors
+        if: ${{ failure() }}
+        shell: pwsh
+        run: |
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2; StartTime = (Get-Date).AddHours(-1) } -MaxEvents 30 -ErrorAction SilentlyContinue |
+            Format-List TimeCreated, ProviderName, Id, Message
+
+      - name: Upload the build log
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: uwp-build-log
+          path: ${{ runner.temp }}/uwp-build.log
+          if-no-files-found: ignore
+
+
   feedback-ui-tests:
     name: Feedback + UI unit tests (net8.0-windows)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: '8.0.x'
 
@@ -23,20 +289,62 @@ jobs:
           -p:SignAssembly=false
           -p:DelaySign=false
           -p:GenerateDocumentationFile=false
+          --collect "Code Coverage;Format=cobertura"
+          --results-directory coverage
+
+      - name: Write the coverage summary
+        shell: pwsh
+        run: |
+          $report = Get-ChildItem coverage -Recurse -Filter *.cobertura.xml | Select-Object -First 1
+          [xml]$xml = Get-Content $report.FullName
+          $rows = @("### Unit test coverage", "", "| Assembly | Line coverage | Branch coverage |", "|---|---|---|")
+          foreach ($package in $xml.coverage.packages.package) {
+            if ($package.name -notlike "*.Tests") {
+              $rows += "| {0} | {1:N2}% | {2:N2}% |" -f $package.name, (100 * [double]$package.'line-rate'), (100 * [double]$package.'branch-rate')
+            }
+          }
+          $rows | Add-Content $env:GITHUB_STEP_SUMMARY
+          $rows | Set-Content "$env:RUNNER_TEMP/coverage.md"
+
+      - name: Write the CI report fragment (coverage)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          [ -s "$RUNNER_TEMP/coverage.md" ] || exit 0
+          summary=$(awk '/^[|] / && $4 ~ /%$/ { n++; one = $4; all = all sep $2 " " $4; sep = ", " }
+            END { if (n == 1) print "Line coverage " one; else if (n > 1) print "Line coverage " all }' "$RUNNER_TEMP/coverage.md")
+          mkdir -p "$RUNNER_TEMP/ci-report-coverage"
+          {
+            printf 'Coverage\n%s\n' "${summary:-See details}"
+            cat "$RUNNER_TEMP/coverage.md"
+          } > "$RUNNER_TEMP/ci-report-coverage/report.md"
+
+      - name: Upload the CI report fragment (coverage)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-report-coverage
+          path: ${{ runner.temp }}/ci-report-coverage
+          if-no-files-found: ignore
 
   core-build:
     name: Build core (net35 / net45 / netstd)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: microsoft/setup-msbuild@v2
+      - uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2.0.0
 
+      # The runner image has no .NET Framework 4.5 targeting pack, so net45 builds against Microsoft's reference assembly package.
       - name: Restore + build core targets
         shell: pwsh
         run: |
+          # Fails the step on any failing command, not only on the last one.
+          $PSNativeCommandUseErrorActionPreference = $true
+          nuget install Microsoft.NETFramework.ReferenceAssemblies.net45 -Version 1.0.3 -ExcludeVersion -OutputDirectory "$env:RUNNER_TEMP/refs"
           nuget restore net35/Countly.sln
           nuget restore net45/Countly.sln
           msbuild net35/Countly/Countly.csproj /t:Build /p:Configuration=Release /p:SignAssembly=false /p:DelaySign=false /p:GenerateDocumentationFile=false /v:minimal
-          msbuild net45/Countly/Countly.csproj /t:Build /p:Configuration=Release /p:SignAssembly=false /p:DelaySign=false /p:GenerateDocumentationFile=false /v:minimal
+          msbuild net45/Countly/Countly.csproj /t:Build /p:Configuration=Release /p:SignAssembly=false /p:DelaySign=false /p:GenerateDocumentationFile=false /v:minimal `
+            "/p:CustomAfterMicrosoftCommonTargets=$env:RUNNER_TEMP/refs/Microsoft.NETFramework.ReferenceAssemblies.net45/build/Microsoft.NETFramework.ReferenceAssemblies.net45.targets"
           dotnet build netstd/Countly/Countly.csproj -c Release -p:SignAssembly=false -p:DelaySign=false -p:GenerateDocumentationFile=false

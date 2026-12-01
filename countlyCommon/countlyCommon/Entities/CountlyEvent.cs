@@ -94,6 +94,11 @@ namespace CountlySDK.Entities
 
             //needed for deserialization
             private set {
+                if (value == null) {
+                    Segmentation = null;
+                    return;
+                }
+
                 Segmentation = new Segmentation();
                 foreach (var a in value) {
                     Segmentation.Add(a.Key, a.Value);
