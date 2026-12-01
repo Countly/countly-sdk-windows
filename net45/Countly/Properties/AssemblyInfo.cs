@@ -33,4 +33,4 @@ using System.Runtime.InteropServices;
 // [assembly: AssemblyVersion("1.0.*")]
 // Fixed at 26.1.0.0 so that assemblies built against Countly 26.1.0 or later, such as Countly.UI.WebView2, load every later version on .NET Framework without binding redirects. AssemblyFileVersion carries the release.
 [assembly: AssemblyVersion("26.1.0.0")]
-[assembly: AssemblyFileVersion("26.8.0.0")]
+[assembly: AssemblyFileVersion("26.12.0.0")]
