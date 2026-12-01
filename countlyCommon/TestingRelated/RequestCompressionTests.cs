@@ -255,7 +255,7 @@ namespace TestProject_common
             second.HoldSettings = new ManualResetEventSlim(false);
             Init(first, true);
 
-            Task change = Countly.Instance.ChangeServerUrl(second.Url);
+            var change = Countly.Instance.ChangeServerUrl(second.Url);
             Assert.True(SpinWait.SpinUntil(() => second.All().Any(r => r.Params.ContainsKey("method") && r.Params["method"] == "sc"), 15000));
             Countly.Instance.AddRequest(RawRequest("before_answer", Big)).Wait();
             Countly.Instance.Upload().Wait();

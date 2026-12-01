@@ -1,4 +1,7 @@
-﻿using System;
+﻿#if COUNTLY_NET35_SDK
+extern alias tpl;
+#endif
+using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Threading.Tasks;
@@ -11,6 +14,14 @@ using CountlySDK.Entities.EntityBase;
 using Xunit;
 using static CountlySDK.CountlyCommon.Helpers.RequestHelper;
 using static CountlySDK.Helpers.TimeHelper;
+// the net35 SDK returns the tasks of the Task Parallel Library backport, which the test host references as tpl
+#if COUNTLY_NET35_SDK
+using DeviceIdSource = tpl::System.Threading.Tasks.TaskCompletionSource<CountlySDK.CountlyCommon.Entities.DeviceId>;
+using DeviceIdTask = tpl::System.Threading.Tasks.Task<CountlySDK.CountlyCommon.Entities.DeviceId>;
+#else
+using DeviceIdSource = System.Threading.Tasks.TaskCompletionSource<CountlySDK.CountlyCommon.Entities.DeviceId>;
+using DeviceIdTask = System.Threading.Tasks.Task<CountlySDK.CountlyCommon.Entities.DeviceId>;
+#endif
 
 namespace TestProject_common
 {
@@ -129,10 +140,11 @@ namespace TestProject_common
                 return "app-key";
             }
 
-            public async Task<DeviceId> GetDeviceId()
+            public DeviceIdTask GetDeviceId()
             {
-                DeviceId deviceId = new DeviceId("device-id", DeviceBase.DeviceIdMethodInternal.developerSupplied);
-                return deviceId;
+                DeviceIdSource source = new DeviceIdSource();
+                source.SetResult(new DeviceId("device-id", DeviceBase.DeviceIdMethodInternal.developerSupplied));
+                return source.Task;
             }
 
             public string GetSDKName()
