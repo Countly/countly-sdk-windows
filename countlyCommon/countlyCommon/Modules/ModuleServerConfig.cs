@@ -38,9 +38,9 @@ namespace CountlySDK.CountlyCommon
         // If a fetch carries one filter type, the stored opposite type is evicted per category-pairing rules.
         private static readonly string[] WhitelistKeys = { "ew", "upw", "sw", "esw" };
         private static readonly string[] BlacklistKeys = { "eb", "upb", "sb", "esb" };
-        // Content zone poll interval; values below 16 seconds are rejected (matches the config setter).
+        // Content zone poll interval; values below 15 seconds are rejected (matches the config setter).
         private const string ContentZoneIntervalKey = "czi";
-        private const int ContentZoneIntervalMin = 16;
+        private const int ContentZoneIntervalMin = 15;
         // Drop-old-request time in hours; 0 disables the feature.
         private const string DropOldRequestTimeKey = "dort";
 

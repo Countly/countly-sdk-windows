@@ -329,7 +329,31 @@ namespace TestProject_common
         }
 
         [Fact]
-        /// <summary>Invalid feature-gate values are dropped: wrong types, and czi below 16.</summary>
+        /// <summary>czi accepts 15, the smallest valid interval.</summary>
+        public void ContentZoneInterval_AcceptsFifteen()
+        {
+            CountlyConfig cc = TestHelper.GetConfig();
+            cc.SetSDKBehaviorSettings("{\"c\":{\"czi\":15}}");
+            cc.DisableSDKBehaviorSettingsUpdates();
+            Countly.Instance.Init(cc).Wait();
+
+            Assert.Equal(15, Countly.Instance.Configuration.ContentZoneTimerInterval);
+        }
+
+        [Fact]
+        /// <summary>czi drops 14, one below the smallest valid interval.</summary>
+        public void ContentZoneInterval_DropsFourteen()
+        {
+            CountlyConfig cc = TestHelper.GetConfig();
+            cc.SetSDKBehaviorSettings("{\"c\":{\"czi\":14}}");
+            cc.DisableSDKBehaviorSettingsUpdates();
+            Countly.Instance.Init(cc).Wait();
+
+            Assert.Equal(30, Countly.Instance.Configuration.ContentZoneTimerInterval);
+        }
+
+        [Fact]
+        /// <summary>Invalid feature-gate values are dropped: wrong types, and czi below 15.</summary>
         public void Sanitize_DropsInvalidFeatureGateValues()
         {
             CountlyConfig cc = TestHelper.GetConfig();

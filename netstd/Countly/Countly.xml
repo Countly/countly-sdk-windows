@@ -1204,7 +1204,7 @@
         </member>
         <member name="P:CountlySDK.CountlyCommon.Entities.CountlyConfigBase.ContentZoneTimerInterval">
             <summary>
-            Content zone poll interval in seconds. Values &lt;= 15 are ignored. Default 30. (Experimental.)
+            Content zone poll interval in seconds. Values below 15 are ignored. Default 30. (Experimental.)
             </summary>
         </member>
         <member name="P:CountlySDK.CountlyCommon.Entities.CountlyConfigBase.GlobalContentCallback">
