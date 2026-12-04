@@ -54,11 +54,11 @@ namespace CountlySDK.CountlyCommon.Entities
         private int _contentZoneTimerInterval = 30;
 
         /// <summary>
-        /// Content zone poll interval in seconds. Values &lt;= 15 are ignored. Default 30. (Experimental.)
+        /// Content zone poll interval in seconds. Values below 15 are ignored. Default 30. (Experimental.)
         /// </summary>
         public int ContentZoneTimerInterval {
             get { return _contentZoneTimerInterval; }
-            set { if (value > 15) { _contentZoneTimerInterval = value; } }
+            set { if (value >= 15) { _contentZoneTimerInterval = value; } }
         }
 
         /// <summary>Optional callback invoked when a shown content item is closed. (Experimental.)</summary>
