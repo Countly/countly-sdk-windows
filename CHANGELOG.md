@@ -1,5 +1,6 @@
 ## XX.XX.XX
 * Mitigated an issue where a content zone interval of 15 seconds, set with "ContentZoneTimerInterval" or in SDK behavior settings, was ignored. 15 seconds is the smallest valid interval.
+* Mitigated an issue where events sent by content were recorded without their duration, which left the average visible time of in-app messages and the average completion time of surveys empty.
 
 ## 26.12.0
 * Added content triggers. While the content zone is entered, an event, view, session, user property, recorded exception or consent change that starts a journey or campaign with content now requests that content immediately. Turn them off with "DisableAutoContentTriggers()" on the config.

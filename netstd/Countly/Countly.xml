@@ -1976,6 +1976,13 @@
             round's content request stops the ones left of an older round.
             </summary>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.ModuleContent.ToDuration(Newtonsoft.Json.Linq.JToken)">
+            <summary>
+            The duration a content event carries, in seconds
+            </summary>
+            <param name="dur">The event's "dur" value</param>
+            <returns>The value when it is a finite, non-negative number, otherwise null</returns>
+        </member>
         <member name="T:CountlySDK.CountlyCommon.ContentTriggers">
             <summary>
             The content triggers ("jt") the server sends next to the SDK behavior settings ("c"): event keys
