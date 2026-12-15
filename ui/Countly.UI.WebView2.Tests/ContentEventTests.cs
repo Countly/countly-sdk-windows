@@ -66,7 +66,7 @@ namespace Countly.UI.WebView2.Tests
             lock (server.Requests) {
                 foreach (LocalMockServer.Captured r in server.Requests) {
                     string request = (r.RawUrl ?? string.Empty) + "&" + (r.Body ?? string.Empty);
-                    foreach (string part in request.Split('&', '?')) {
+                    foreach (string part in request.Split(new[] { '&', '?' })) {
                         if (!part.StartsWith("events=", StringComparison.Ordinal)) { continue; }
                         foreach (JToken e in JArray.Parse(Uri.UnescapeDataString(part.Substring("events=".Length)))) { all.Add(e); }
                     }
