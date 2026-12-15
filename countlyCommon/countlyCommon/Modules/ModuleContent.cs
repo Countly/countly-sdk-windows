@@ -362,7 +362,7 @@ namespace CountlySDK.CountlyCommon
 
         // Records events the content emitted (action=event) and force-flushes the queue so the
         // server can react immediately (journey processing). eventJson is a raw JSON array of
-        // { key, segmentation|sg } objects. Called by the content display on an action-event.
+        // { key, segmentation|sg, dur } objects. Called by the content display on an action-event.
         public void RecordContentEvents(string eventJson)
         {
             if (string.IsNullOrEmpty(eventJson)) { return; }
@@ -379,13 +379,25 @@ namespace CountlySDK.CountlyCommon
                             seg.Add(p.Name, TokenToInvariantString(p.Value));
                         }
                     }
-                    _ = Countly.RecordEvent(key, 1, seg);
+                    _ = Countly.RecordEvent(key, 1, null, ToDuration(t["dur"]), seg);
                     recorded = true;
                 }
                 if (recorded) { _ = Countly.Instance.Upload(); }
             } catch (Exception ex) {
                 UtilityHelper.CountlyLogging("[ModuleContent] RecordContentEvents failed: " + ex.Message, LogLevel.ERROR);
             }
+        }
+
+        /// <summary>
+        /// The duration a content event carries, in seconds
+        /// </summary>
+        /// <param name="dur">The event's "dur" value</param>
+        /// <returns>The value when it is a finite, non-negative number, otherwise null</returns>
+        private static double? ToDuration(JToken dur)
+        {
+            if (dur == null || (dur.Type != JTokenType.Integer && dur.Type != JTokenType.Float)) { return null; }
+            double seconds = (double)dur;
+            return !double.IsNaN(seconds) && !double.IsInfinity(seconds) && seconds >= 0 ? seconds : (double?)null;
         }
 
         // Stringifies a segmentation value locale-independently: JToken.ToString() formats numbers
