@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Linq;
 using System.Web;
 using CountlySDK;
 using CountlySDK.CountlyCommon.Entities;
@@ -28,7 +29,257 @@ namespace TestProject_common
         /// </summary>
         public void Dispose()
         {
+            Countly.Instance.HaltInternal().Wait();
+        }
 
+        /// <summary>
+        /// Config that sends every request to the given mock server right away, without the health check
+        /// </summary>
+        private static CountlyConfig MockServerConfig(MockHttpServer server, bool consentRequired, params ConsentFeatures[] consents)
+        {
+            Countly.Instance.deferUpload = false;
+            CountlyConfig cc = TestHelper.GetConfig();
+            cc.serverUrl = server.Url;
+            cc.DisableHealthCheck();
+            cc.consentRequired = consentRequired;
+            if (consents.Length > 0) {
+                cc.givenConsent = new Dictionary<ConsentFeatures, bool>();
+                foreach (ConsentFeatures consent in consents) {
+                    cc.givenConsent[consent] = true;
+                }
+            }
+            return cc;
+        }
+
+        /// <summary>
+        /// The session requests the server received, in order
+        /// </summary>
+        private static List<Dictionary<string, string>> SessionRequests(MockHttpServer server)
+        {
+            return server.Requests.Select(r => r.Params)
+                .Where(p => p.ContainsKey("begin_session") || p.ContainsKey("session_duration"))
+                .ToList();
+        }
+
+        /// <summary>
+        /// The kind of each session request the server received, in order: "begin", "update" or "end"
+        /// </summary>
+        private static List<string> SessionCalls(MockHttpServer server)
+        {
+            List<string> calls = new List<string>();
+            foreach (Dictionary<string, string> p in SessionRequests(server)) {
+                if (p.ContainsKey("begin_session")) {
+                    calls.Add("begin");
+                } else if (p.ContainsKey("end_session")) {
+                    calls.Add("end");
+                } else {
+                    calls.Add("update");
+                }
+            }
+            return calls;
+        }
+
+        /// <summary>
+        /// Whether the request carries the end of the "home" view, which is the view event with a duration
+        /// </summary>
+        private static bool IsViewEnd(MockHttpServer.RequestInfo request)
+        {
+            return request.Params.ContainsKey("events") && request.Params["events"].Contains("\"home\"") && request.Params["events"].Contains("\"dur\"");
+        }
+
+        /// <summary>
+        /// Gives or removes only the sessions consent
+        /// </summary>
+        private static void SetSessionsConsent(bool given)
+        {
+            Countly.Instance.SetConsent(new Dictionary<ConsentFeatures, bool> { { ConsentFeatures.Sessions, given } }).Wait();
+        }
+
+        [Fact]
+        /// <summary>
+        /// Without the sessions consent the session calls of the app and the session timer send no session request.
+        /// </summary>
+        public void NoSessionsConsent_SessionCallsSendNothing()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.Init(MockServerConfig(server, true, ConsentFeatures.Events)).Wait();
+
+                Countly.Instance.SessionBegin().Wait();
+                Countly.Instance.UpdateSessionInternal().Wait();
+                Countly.Instance.SessionUpdate(10).Wait();
+                Countly.Instance.SessionEnd().Wait();
+
+                Assert.Empty(SessionCalls(server));
+                Assert.DoesNotContain(server.Requests, r => r.Params.ContainsKey("metrics"));
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// A session the app began without the sessions consent begins once the consent is given.
+        /// </summary>
+        public void SessionsConsentGivenLater_BeginsOneSession()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.Init(MockServerConfig(server, true)).Wait();
+                Countly.Instance.SessionBegin().Wait();
+
+                SetSessionsConsent(true);
+                Assert.Equal(new List<string> { "begin" }, SessionCalls(server));
+                Assert.True(SessionRequests(server)[0].ContainsKey("metrics"));
+
+                Countly.Instance.SessionUpdate(10).Wait();
+                Countly.Instance.SessionEnd().Wait();
+                Assert.Equal(new List<string> { "begin", "update", "end" }, SessionCalls(server));
+                Assert.Equal("10", SessionRequests(server)[1]["session_duration"]);
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// A session the app began and ended without the sessions consent does not begin when the consent is given.
+        /// </summary>
+        public void SessionEndedBeforeConsent_DoesNotBeginOnConsent()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.Init(MockServerConfig(server, true)).Wait();
+                Countly.Instance.SessionBegin().Wait();
+                Countly.Instance.SessionEnd().Wait();
+
+                SetSessionsConsent(true);
+
+                Assert.Empty(SessionCalls(server));
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// After the app ended its session, a device ID change without merge begins no session under the new ID.
+        /// </summary>
+        public void DeviceIdChangeAfterSessionEnd_BeginsNoSession()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.Init(MockServerConfig(server, false)).Wait();
+                Countly.Instance.SessionBegin().Wait();
+                Countly.Instance.SessionEnd().Wait();
+
+                Countly.Instance.ChangeDeviceId("new-device-id", false).Wait();
+
+                Assert.Equal(new List<string> { "begin", "end" }, SessionCalls(server));
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// Removing the sessions consent ends the running session once, and the later session calls send nothing.
+        /// </summary>
+        public void SessionsConsentRemoved_EndsRunningSessionOnce()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.Init(MockServerConfig(server, true, ConsentFeatures.Sessions)).Wait();
+                Countly.Instance.SessionBegin().Wait();
+
+                SetSessionsConsent(false);
+                Countly.Instance.UpdateSessionInternal().Wait();
+                Countly.Instance.SessionEnd().Wait();
+
+                Assert.Equal(new List<string> { "begin", "end" }, SessionCalls(server));
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// Removing the sessions consent after the app ended the session sends no second end_session.
+        /// </summary>
+        public void SessionsConsentRemovedAfterSessionEnd_SendsNoSecondEnd()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.Init(MockServerConfig(server, true, ConsentFeatures.Sessions)).Wait();
+                Countly.Instance.SessionBegin().Wait();
+                Countly.Instance.SessionEnd().Wait();
+
+                SetSessionsConsent(false);
+
+                Assert.Equal(new List<string> { "begin", "end" }, SessionCalls(server));
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// A device ID change without merge ends the session under the old ID, and the session under the new ID
+        /// begins only when the sessions consent is given again.
+        /// </summary>
+        public void DeviceIdChangeWithoutMerge_NewSessionWaitsForConsent()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.Init(MockServerConfig(server, true, ConsentFeatures.Sessions)).Wait();
+                Countly.Instance.SessionBegin().Wait();
+
+                Countly.Instance.ChangeDeviceId("new-device-id", false).Wait();
+                Assert.Equal(new List<string> { "begin", "end" }, SessionCalls(server));
+                Assert.Equal(TestHelper.DEVICE_ID, SessionRequests(server)[1]["device_id"]);
+
+                SetSessionsConsent(true);
+                Assert.Equal(new List<string> { "begin", "end", "begin" }, SessionCalls(server));
+                Assert.Equal("new-device-id", SessionRequests(server)[2]["device_id"]);
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// When consent is not required every session call is sent.
+        /// </summary>
+        public void ConsentNotRequired_SessionCallsAreSent()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.Init(MockServerConfig(server, false)).Wait();
+
+                Countly.Instance.SessionBegin().Wait();
+                Countly.Instance.SessionUpdate(10).Wait();
+                Countly.Instance.SessionEnd().Wait();
+
+                Assert.Equal(new List<string> { "begin", "update", "end" }, SessionCalls(server));
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// Without the sessions consent, and so without the session timer, events with consent are still sent.
+        /// </summary>
+        public void NoSessionsConsent_EventsAreStillSent()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.Init(MockServerConfig(server, true, ConsentFeatures.Events)).Wait();
+                Countly.Instance.SessionBegin().Wait();
+
+                Countly.RecordEvent("purchase").Wait();
+
+                Assert.Contains(server.Requests, r => r.Params.ContainsKey("events") && r.Params["events"].Contains("\"purchase\""));
+                Assert.Empty(SessionCalls(server));
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// Without the sessions consent "SessionEnd" sends no end_session but still ends the running view.
+        /// </summary>
+        public void NoSessionsConsent_SessionEndStillEndsView()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.Init(MockServerConfig(server, true, ConsentFeatures.Views)).Wait();
+                Countly.Instance.RecordView("home").Wait();
+
+                Countly.Instance.SessionEnd().Wait();
+                Countly.Instance.SessionEnd().Wait();
+
+                DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+                while ((!server.Requests.Any(IsViewEnd) || Countly.Instance.Events.Count > 0) && DateTime.UtcNow < deadline) {
+                    System.Threading.Thread.Sleep(20);
+                }
+
+                Assert.Single(server.Requests.Where(IsViewEnd));
+                Assert.Empty(SessionCalls(server));
+            }
         }
 
         [Fact]
@@ -165,6 +416,7 @@ namespace TestProject_common
             Dictionary<ConsentFeatures, bool> consent = new Dictionary<ConsentFeatures, bool>();
             consent.Add(ConsentFeatures.Location, false);
             consent.Add(ConsentFeatures.Sessions, true);
+            cc.givenConsent = consent;
 
             await Countly.Instance.Init(cc);
             Countly.Instance.StoredRequests.Clear();
@@ -194,6 +446,9 @@ namespace TestProject_common
             };
 
             await Countly.Instance.Init(cc);
+            await Countly.Instance.SessionBegin();
+            Countly.Instance.StoredRequests.Clear();
+
             await Countly.Instance.SessionUpdate(60);
 
             StoredRequest model = Countly.Instance.StoredRequests.Dequeue();

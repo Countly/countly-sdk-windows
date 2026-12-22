@@ -246,6 +246,11 @@ namespace CountlySDK.CountlyCommon
                 return;
             }
 
+            if (!sessionRunning) {
+                UtilityHelper.CountlyLogging("[CountlyBase] UpdateSessionInternal, no session is running, ignoring session update");
+                return;
+            }
+
             moduleHealthCheck?.SaveState();
 
             if (moduleServerConfig != null && !moduleServerConfig.GetSessionTrackingEnabled()) {
@@ -281,6 +286,11 @@ namespace CountlySDK.CountlyCommon
         {
             if (Configuration.backendMode) {
                 UtilityHelper.CountlyLogging("[CountlyBase] SessionEnd, Backend Mode enabled, returning");
+                return;
+            }
+
+            if (!sessionRunning) {
+                UtilityHelper.CountlyLogging("[CountlyBase] EndSessionInternal, no session is running, ignoring session end");
                 return;
             }
 
@@ -2022,6 +2032,12 @@ namespace CountlySDK.CountlyCommon
             }
 
             automaticSessionTrackingStarted = true;
+
+            if (!IsConsentGiven(ConsentFeatures.Sessions)) {
+                UtilityHelper.CountlyLogging("[CountlyBase] SessionBegin, no consent for sessions, the session begins once it is given");
+                return;
+            }
+
             sessionRunning = true;
             startTime = DateTime.Now;
             lastSessionUpdateTime = startTime;
@@ -2087,10 +2103,22 @@ namespace CountlySDK.CountlyCommon
                 return;
             }
 
-            if (!Configuration.backendMode) {
-                moduleHealthCheck?.RecordUsage("sessions", "end");
+            if (Configuration.backendMode) {
+                UtilityHelper.CountlyLogging("[CountlyBase] SessionEnd, Backend Mode enabled, returning");
+                return;
             }
-            await Countly.Instance.EndSessionInternal();
+
+            moduleHealthCheck?.RecordUsage("sessions", "end");
+            automaticSessionTrackingStarted = false;
+            if (!sessionRunning) {
+                //the running view still ends here, otherwise only the next view would report its duration
+                reportViewDuration();
+                //reportViewDuration forgets the view only after its upload, so a second call would end it again
+                lastView = null;
+                lastViewStart = 0;
+                return;
+            }
+            await EndSessionInternal();
         }
 
 
@@ -2611,12 +2639,8 @@ namespace CountlySDK.CountlyCommon
                                 await SessionBeginInternal();
                             }
                         } else if (!isGiven) {
-                            //session consent is being removed
-                            //we would only want to end a session if it had been started
-                            if (!startTime.Equals(DateTime.MinValue)) {
-                                //if the 'startTime' value is not the min value then that means that a session was already started before
-                                await EndSessionInternal();
-                            }
+                            //session consent is being removed, which ends the running session
+                            await EndSessionInternal();
                         }
                         break;
                     case ConsentFeatures.Users:

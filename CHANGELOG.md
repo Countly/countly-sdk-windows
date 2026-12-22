@@ -1,4 +1,5 @@
 ## XX.XX.XX
+* Mitigated an issue where sessions were sent without the "sessions" consent while consent was required: "SessionBegin", the session timer and "SessionEnd" sent begin_session with the device metrics, session updates and end_session. A session the app began without the consent now begins once the consent is given, unless the app ended it first, and session updates and the session end are sent only while a session is running. A device ID change without merge no longer begins a session the app ended.
 * Mitigated an issue where a content zone interval of 15 seconds, set with "ContentZoneTimerInterval" or in SDK behavior settings, was ignored. 15 seconds is the smallest valid interval.
 * Mitigated an issue where events sent by content were recorded without their duration, which left the average visible time of in-app messages and the average completion time of surveys empty.
 
