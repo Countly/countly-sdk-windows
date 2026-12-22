@@ -2007,7 +2007,21 @@ namespace CountlySDK.CountlyCommon
         {
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'SessionBegin'");
             moduleHealthCheck?.RecordUsage("sessions", "begin");
+            if (SessionsCanBeTracked() && sessionRunning) {
+                UtilityHelper.CountlyLogging("[CountlyBase] SessionBegin, a session is already running, ignoring", LogLevel.WARNING);
+                ModuleHealthCheck.Track("w760", "sessions");
+                return;
+            }
             await SessionBeginInternal();
+        }
+
+        /// <summary>
+        /// Whether sessions can be tracked now: the "sessions" consent is given and the SDK behavior settings allow session
+        /// tracking. A manual session call out of order is reported only then, as it would be ignored anyway otherwise.
+        /// </summary>
+        private bool SessionsCanBeTracked()
+        {
+            return IsConsentGiven(ConsentFeatures.Sessions) && (moduleServerConfig == null || moduleServerConfig.GetSessionTrackingEnabled());
         }
 
         /// <summary>
@@ -2035,6 +2049,11 @@ namespace CountlySDK.CountlyCommon
 
             if (!IsConsentGiven(ConsentFeatures.Sessions)) {
                 UtilityHelper.CountlyLogging("[CountlyBase] SessionBegin, no consent for sessions, the session begins once it is given");
+                return;
+            }
+
+            if (sessionRunning) {
+                UtilityHelper.CountlyLogging("[CountlyBase] SessionBegin, a session is already running, ignoring");
                 return;
             }
 
@@ -2087,6 +2106,11 @@ namespace CountlySDK.CountlyCommon
                 ModuleHealthCheck.Track("w700", "sessions");
                 return;
             }
+            if (SessionsCanBeTracked() && !sessionRunning) {
+                UtilityHelper.CountlyLogging("[CountlyBase] SessionUpdate, no session is running, ignoring", LogLevel.WARNING);
+                ModuleHealthCheck.Track("w760", "sessions");
+                return;
+            }
             await UpdateSessionInternal(elapsedTimeSeconds);
         }
 
@@ -2116,6 +2140,10 @@ namespace CountlySDK.CountlyCommon
                 //reportViewDuration forgets the view only after its upload, so a second call would end it again
                 lastView = null;
                 lastViewStart = 0;
+                if (SessionsCanBeTracked()) {
+                    UtilityHelper.CountlyLogging("[CountlyBase] SessionEnd, no session is running, ignoring", LogLevel.WARNING);
+                    ModuleHealthCheck.Track("w760", "sessions");
+                }
                 return;
             }
             await EndSessionInternal();

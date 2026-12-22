@@ -284,6 +284,85 @@ namespace TestProject_common
 
         [Fact]
         /// <summary>
+        /// "SessionBegin" while a session is running is ignored and counted as w760.
+        /// </summary>
+        public void SessionBegin_WhileSessionRunning_IsIgnoredAndCounted()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.Init(MockServerConfig(server, false)).Wait();
+
+                Countly.Instance.SessionBegin().Wait();
+                Countly.Instance.SessionBegin().Wait();
+
+                Assert.Equal(new List<string> { "begin" }, SessionCalls(server));
+                Assert.Equal(1, Countly.Instance.moduleHealthCheck.LogCodeCount("w760"));
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// "SessionUpdate" and "SessionEnd" without a running session are ignored and counted as w760.
+        /// </summary>
+        public void SessionUpdateAndEnd_WithoutSession_AreIgnoredAndCounted()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.Init(MockServerConfig(server, false)).Wait();
+
+                Countly.Instance.SessionUpdate(10).Wait();
+                Countly.Instance.SessionEnd().Wait();
+                Assert.Empty(SessionCalls(server));
+                Assert.Equal(2, Countly.Instance.moduleHealthCheck.LogCodeCount("w760"));
+
+                Countly.Instance.SessionBegin().Wait();
+                Countly.Instance.SessionEnd().Wait();
+                Countly.Instance.SessionEnd().Wait();
+                Assert.Equal(new List<string> { "begin", "end" }, SessionCalls(server));
+                Assert.Equal(3, Countly.Instance.moduleHealthCheck.LogCodeCount("w760"));
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// Session calls without the sessions consent are not counted as w760.
+        /// </summary>
+        public void SessionCallsWithoutConsent_AreNotCounted()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.Init(MockServerConfig(server, true)).Wait();
+
+                Countly.Instance.SessionBegin().Wait();
+                Countly.Instance.SessionBegin().Wait();
+                Countly.Instance.SessionUpdate(10).Wait();
+                Countly.Instance.SessionEnd().Wait();
+
+                Assert.Empty(SessionCalls(server));
+                Assert.Equal(0, Countly.Instance.moduleHealthCheck.LogCodeCount("w760"));
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// The session calls the SDK makes itself are not counted as w760.
+        /// </summary>
+        public void SdkSessionCalls_AreNotCounted()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.Init(MockServerConfig(server, true, ConsentFeatures.Sessions)).Wait();
+                Countly.Instance.SessionBegin().Wait();
+
+                Countly.Instance.ChangeDeviceId("new-device-id", false).Wait();
+                Countly.Instance.UpdateSessionInternal().Wait();
+                SetSessionsConsent(true);
+                SetSessionsConsent(false);
+                Countly.Instance.UpdateSessionInternal().Wait();
+
+                Assert.Equal(new List<string> { "begin", "end", "begin", "end" }, SessionCalls(server));
+                Assert.Equal(0, Countly.Instance.moduleHealthCheck.LogCodeCount("w760"));
+            }
+        }
+
+        [Fact]
+        /// <summary>
         /// A session-timer tick that lands after Halt must not throw: Halt nulls the modules while
         /// the old Configuration object (here with backend mode on) stays visible to the in-flight tick.
         /// </summary>
