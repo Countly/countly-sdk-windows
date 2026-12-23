@@ -212,7 +212,7 @@ namespace CountlySDK.CountlyCommon
                 return;
             }
             if (errorResponse == null) { errorResponse = ""; }
-            if (errorResponse.Length > 1000) { errorResponse = errorResponse.Substring(0, 1000); }
+            errorResponse = UtilityHelper.Cut(errorResponse, 1000);
             lock (hcLock) {
                 statusCode = statusCodeIn;
                 errorMessage = errorResponse;
