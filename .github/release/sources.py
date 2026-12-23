@@ -67,6 +67,15 @@ def release_notes(repo_root, plan, config):
     return notes, problems
 
 
+def clip_notes(notes, limit, tail):
+    """The notes cut after the last whole line that fits in limit characters together with tail, which then ends them;
+    notes that fit are returned unchanged."""
+    if len(notes) <= limit:
+        return notes
+    head = notes[:max(limit - len(tail), 0)].rpartition("\n")[0].rstrip()
+    return f"{head}\n{tail}" if head else tail
+
+
 def changelog_section(text, heading):
     """The lines under the '## <heading>' heading of a changelog, up to the next '## ' heading outside a fenced code
     block, without the blank lines around them; None when the changelog has no such heading."""
