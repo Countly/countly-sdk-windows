@@ -1030,5 +1030,112 @@ namespace TestProject_common
                 Assert.Equal(new List<string> { "r1", "r2" }, SentNames(server));
             }
         }
+
+        /// <summary>
+        /// The last request the server received whose body holds the mark, after waiting for one
+        /// </summary>
+        private static MockHttpServer.RequestInfo LastRequestWith(MockHttpServer server, string mark)
+        {
+            WaitUpTo15Seconds(() => server.Requests.Any(r => r.Body.Contains(mark)));
+            return server.Requests.Last(r => r.Body.Contains(mark));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        /// <summary>
+        /// Events, crashes and user details that wait to be sent, because of a pause or because the server is down, keep
+        /// the device ID they were recorded with when it changes without merge.
+        /// </summary>
+        public void ChangeDeviceId_WithoutMerge_WaitingDataKeepsTheOldId(bool paused)
+        {
+            bool down = false;
+            using (MockHttpServer server = SlowServer(10, _ => down ? 503 : 200)) {
+                InitForBackoff(server, "{\"c\":{}}", autoSendUserDetails: false);
+                EnqueueNamed("r1", paused);
+                Countly.Instance.Upload().Wait();
+                Assert.Equal(paused, Countly.Instance.requestBackoff.IsPaused());
+                down = !paused;
+
+                Countly.RecordEvent("event_of_the_old_user").Wait();
+                Countly.RecordException("crash_of_the_old_user").Wait();
+                Countly.UserDetails.Name = "name_of_the_old_user";
+                Countly.UserDetails.Save();
+                WaitUpTo15Seconds(() => !Countly.Instance.uploadInProgress);
+                Countly.Instance.ChangeDeviceId("new_user").Wait();
+                Countly.RecordEvent("event_of_the_new_user").Wait();
+
+                WaitUpTo15Seconds(() => !Countly.Instance.uploadInProgress);
+                down = false;
+                Interlocked.Add(ref backoffNowMs, 60000);
+                Countly.Instance.Upload().Wait();
+                Assert.Equal(TestHelper.DEVICE_ID, LastRequestWith(server, "event_of_the_old_user").Params["device_id"]);
+                Assert.Equal(TestHelper.DEVICE_ID, LastRequestWith(server, "crash_of_the_old_user").Params["device_id"]);
+                Assert.Equal(TestHelper.DEVICE_ID, LastRequestWith(server, "name_of_the_old_user").Params["device_id"]);
+                Assert.Equal("new_user", LastRequestWith(server, "event_of_the_new_user").Params["device_id"]);
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// With "DisableAutoSendUserDetails" the user details are sent whole on every save, so a device ID change without
+        /// merge empties them: the new user gets only what is saved after it.
+        /// </summary>
+        public void ChangeDeviceId_WithoutMerge_NewUserDoesNotGetTheOldDetails()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                InitForBackoff(server, "{\"c\":{}}", autoSendUserDetails: false);
+                Countly.UserDetails.Name = "old_name";
+                Countly.UserDetails.Custom.Add("plan", "old_plan");
+                Countly.UserDetails.Save();
+                Assert.Equal(TestHelper.DEVICE_ID, LastRequestWith(server, "old_name").Params["device_id"]);
+                WaitUpTo15Seconds(() => !Countly.Instance.uploadInProgress);
+
+                Countly.Instance.ChangeDeviceId("new_user").Wait();
+                WaitUpTo15Seconds(() => !Countly.Instance.uploadInProgress);
+                Assert.Null(Countly.UserDetails.Name);
+                Countly.UserDetails.Username = "new_username";
+                Countly.UserDetails.Save();
+
+                Assert.Equal("{\"username\":\"new_username\"}", LastRequestWith(server, "new_username").Params["user_details"]);
+                Assert.All(server.Requests.Where(r => r.Body.Contains("device_id=new_user")), r => Assert.DoesNotContain("old_", r.Body.Replace("old_device_id", "")));
+            }
+        }
+
+        [Theory]
+        [InlineData("event")]
+        [InlineData("crash")]
+        /// <summary>
+        /// An event or a crash that is being sent while the device ID changes without merge keeps the old ID when its send
+        /// fails and it is sent again.
+        /// </summary>
+        public void ChangeDeviceId_WithoutMerge_DataBeingSentKeepsTheOldId(string kind)
+        {
+            int attempts = 0;
+            using (ManualResetEvent release = new ManualResetEvent(false))
+            using (MockHttpServer server = new MockHttpServer(body => {
+                if (body.Contains("held_data") && Interlocked.Increment(ref attempts) == 1) {
+                    release.WaitOne(10000);
+                }
+                return null;
+            }, body => body.Contains("held_data") && attempts == 1 ? 503 : 200)) {
+                InitForBackoff(server, "{\"c\":{}}");
+                var recording = kind == "event" ? Countly.RecordEvent("held_data") : Countly.RecordException("held_data");
+                WaitUpTo15Seconds(() => attempts == 1);
+
+                Countly.Instance.ChangeDeviceId("new_user").Wait();
+                Countly.Instance.ChangeDeviceId("newest_user").Wait();
+                release.Set();
+                recording.Wait();
+                Countly.Instance.Upload().Wait();
+
+                List<MockHttpServer.RequestInfo> sent = server.Requests.Where(r => r.Body.Contains("held_data")).ToList();
+                Assert.Equal(2, sent.Count);
+                Assert.All(sent, r => Assert.Equal(TestHelper.DEVICE_ID, r.Params["device_id"]));
+                Assert.Empty(Countly.Instance.Events);
+                Assert.Empty(Countly.Instance.Exceptions);
+                Assert.Empty(Countly.Instance.StoredRequests);
+            }
+        }
     }
 }
