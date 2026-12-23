@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -1247,6 +1248,65 @@ namespace TestProject_common
             Assert.Equal(defaults.RequestQueueMaxSize, cc.RequestQueueMaxSize);
             Assert.Equal(defaults.MaxKeyLength, cc.MaxKeyLength);
             Assert.Equal(defaults.sessionUpdateInterval, cc.sessionUpdateInterval);
+        }
+
+        /// <summary>
+        /// One thread that runs what is posted to it, like the UI thread of an app
+        /// </summary>
+        private class UiThread : SynchronizationContext, IDisposable
+        {
+            private readonly BlockingCollection<Action> work = new BlockingCollection<Action>();
+
+            public UiThread()
+            {
+                Thread thread = new Thread(() => {
+                    SetSynchronizationContext(this);
+                    foreach (Action action in work.GetConsumingEnumerable()) {
+                        action();
+                    }
+                });
+                thread.IsBackground = true;
+                thread.Start();
+            }
+
+            public override void Post(SendOrPostCallback callback, object state)
+            {
+                work.Add(() => callback(state));
+            }
+
+            public void Dispose()
+            {
+                work.CompleteAdding();
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// A UI thread that is busy for a long time after the server answered at once does not count as a slow answer.
+        /// </summary>
+        public void Backoff_BusyCallerThread_NoPause()
+        {
+            using (MockHttpServer server = SlowServer(10))
+            using (UiThread uiThread = new UiThread())
+            using (ManualResetEvent answered = new ManualResetEvent(false)) {
+                InitForBackoff(server, "{\"c\":{}}");
+                UtilityHelper.LogListenerHook = (line, level) => {
+                    if (line == "{\"result\":\"success\"}") {
+                        answered.Set();
+                    }
+                };
+
+                uiThread.Post(_ => {
+                    Countly.RecordEvent("recorded_on_the_ui_thread");
+                    answered.WaitOne(15000);
+                    Interlocked.Add(ref backoffNowMs, 10000);
+                }, null);
+
+                WaitUpTo15Seconds(() => server.Requests.Any(r => r.Body.Contains("recorded_on_the_ui_thread")) && Countly.Instance.Events.Count == 0 && !Countly.Instance.uploadInProgress);
+                Assert.Empty(Countly.Instance.Events);
+                Assert.False(Countly.Instance.requestBackoff.IsPaused());
+                Assert.Equal(0, Countly.Instance.moduleHealthCheck.Snapshot().bom);
+            }
         }
     }
 }

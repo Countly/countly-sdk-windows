@@ -432,9 +432,7 @@ namespace CountlySDK.CountlyCommon
             }
 
             if (sr != null) {
-                long sendStartMs = requestBackoff.NowMs();
                 RequestResult requestResult = await Api.Instance.SendStoredRequest(ServerUrl, sr, GetRemainingRequestCount());
-                long answerMs = requestBackoff.NowMs() - sendStartMs;
 
                 if (requestResult != null && requestResult.IsSuccess()) {
                     //if it's a successful or bad request, remove it from the queue
@@ -452,7 +450,7 @@ namespace CountlySDK.CountlyCommon
                             bool success = SaveStoredRequests().Result;//todo, handle this in the future
                         }
 
-                        StartBackoffIfSlow(answerMs, sr.Request);
+                        StartBackoffIfSlow(requestResult, sr.Request);
                     }
                     return true;
                 } else {
@@ -485,9 +483,9 @@ namespace CountlySDK.CountlyCommon
         /// are left in the queue and the request is recent. A request answered in time ends the current series of
         /// backoffs. Called with sync held, so no other upload sends before the pause starts.
         /// </summary>
-        /// <param name="answerMs">milliseconds from sending the request until its whole answer arrived</param>
+        /// <param name="answer">the answer of the request</param>
         /// <param name="storedRequest">the text of the request when it came from storage, so it can be old. Null when it was built right before it was sent</param>
-        private void StartBackoffIfSlow(long answerMs, string storedRequest = null)
+        private void StartBackoffIfSlow(RequestResult answer, string storedRequest = null)
         {
             ModuleServerConfig serverConfig = moduleServerConfig;
             ModuleHealthCheck healthCheck = moduleHealthCheck;
@@ -495,7 +493,7 @@ namespace CountlySDK.CountlyCommon
                 return;
             }
 
-            if (answerMs < serverConfig.GetBackoffAcceptedTimeoutSeconds() * 1000L) {
+            if (answer.answerMs < serverConfig.GetBackoffAcceptedTimeoutSeconds() * 1000L) {
                 healthCheck?.LogAnsweredInTime();
                 return;
             }
@@ -513,7 +511,7 @@ namespace CountlySDK.CountlyCommon
             }
 
             int durationSeconds = serverConfig.GetBackoffDurationSeconds();
-            UtilityHelper.CountlyLogging("[CountlyBase] StartBackoffIfSlow, the server answered in [" + answerMs + "] ms, pausing the request queue for [" + durationSeconds + "] seconds");
+            UtilityHelper.CountlyLogging("[CountlyBase] StartBackoffIfSlow, the server answered in [" + answer.answerMs + "] ms, pausing the request queue for [" + durationSeconds + "] seconds");
             requestBackoff.Start(durationSeconds, OnBackoffEnded);
             healthCheck?.LogBackoff();
         }
@@ -552,9 +550,7 @@ namespace CountlySDK.CountlyCommon
             if (sessionEvent != null) {
                 int remainingRequests = GetRemainingRequestCount();
                 CountlyUserDetails sentDetails = TakeChangedUserDetails();
-                long sendStartMs = requestBackoff.NowMs();
                 RequestResult requestResult = await Api.Instance.SendSession(ServerUrl, remainingRequests, sessionEvent, sentDetails);
-                long answerMs = requestBackoff.NowMs() - sendStartMs;
 
                 if (requestResult != null && requestResult.IsSuccess()) {
                     //if it's a successful or bad request, remove it from the queue
@@ -577,7 +573,7 @@ namespace CountlySDK.CountlyCommon
 
                         }
 
-                        StartBackoffIfSlow(answerMs, sessionEvent.Content);
+                        StartBackoffIfSlow(requestResult, sessionEvent.Content);
                     }
 
                     int sessionCount = 0;
@@ -993,9 +989,7 @@ namespace CountlySDK.CountlyCommon
                 TimeInstant timeInstant = timeHelper.GetUniqueInstant();
                 int remainingRequests = GetRemainingRequestCount();
                 CountlyUserDetails sentDetails = TakeChangedUserDetails();
-                long sendStartMs = requestBackoff.NowMs();
                 RequestResult requestResult = await Api.Instance.SendEvents(ServerUrl, requestHelper, remainingRequests, eventsToSend, sentDetails);
-                long answerMs = requestBackoff.NowMs() - sendStartMs;
 
                 if (requestResult != null && requestResult.IsSuccess()) {
                     //if it's a successful or bad request, remove it from the queue
@@ -1024,7 +1018,7 @@ namespace CountlySDK.CountlyCommon
 
                         }
                         eventsCountToUploadAgain = Events.Count;
-                        StartBackoffIfSlow(answerMs);
+                        StartBackoffIfSlow(requestResult);
                     }
 
                     if (eventsCountToUploadAgain > 0) {
@@ -1222,9 +1216,7 @@ namespace CountlySDK.CountlyCommon
                 //do the exception upload
                 TimeInstant timeInstant = timeHelper.GetUniqueInstant();
                 exEvent.Name = UtilityHelper.TrimKey(exEvent.Name, Configuration.MaxKeyLength, null, null); // this is here because already saved exceptions need to be truncated too
-                long sendStartMs = requestBackoff.NowMs();
                 RequestResult requestResult = await Api.Instance.SendException(ServerUrl, requestHelper, GetRemainingRequestCount(), exEvent);
-                long answerMs = requestBackoff.NowMs() - sendStartMs;
 
                 //check if we got a response and that it was a success
                 if (requestResult != null && requestResult.IsSuccess()) {
@@ -1246,7 +1238,7 @@ namespace CountlySDK.CountlyCommon
 
                         exceptionsCountToUploadAgain = Exceptions.Count;
                         uploadInProgress = false;//mark that we have stoped upload
-                        StartBackoffIfSlow(answerMs);
+                        StartBackoffIfSlow(requestResult);
                     }
 
                     if (exceptionsCountToUploadAgain > 0) {
@@ -1302,16 +1294,14 @@ namespace CountlySDK.CountlyCommon
             }
 
             TimeInstant timeInstant = timeHelper.GetUniqueInstant();
-            long sendStartMs = requestBackoff.NowMs();
             RequestResult requestResult = await Api.Instance.SendUserDetails(ServerUrl, requestHelper, remainingRequests, sentDetails);
-            long answerMs = requestBackoff.NowMs() - sendStartMs;
             bool sent = requestResult != null && requestResult.IsSuccess();
 
             lock (sync) {
                 uploadInProgress = false;
                 EndUserDetailsSend(sent);
                 if (sent) {
-                    StartBackoffIfSlow(answerMs);
+                    StartBackoffIfSlow(requestResult);
                 }
             }
 
