@@ -237,7 +237,7 @@ jobs:
         run: python .github/release/release.py consumer --plan plan.json --source feed --work "$env:RUNNER_TEMP/consumers"
 
   announce:
-    name: Announce on ${{ matrix.channel }}
+    name: Announce
     needs: [plan, verify]
     if: needs.plan.outputs.announce == 'true'
     runs-on: ubuntu-24.04
