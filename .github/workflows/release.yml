@@ -255,6 +255,8 @@ jobs:
       # Needed even when the changelog has the notes: it stops the announcement of a release that was deleted.
       - name: Read the release
         id: release
+        # Without a limit, an address that never answers holds the run for six hours.
+        timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -284,7 +286,6 @@ jobs:
             }
       - name: Discord
         if: matrix.channel == 'Discord'
-        # Without a limit, an address that never answers holds the run for six hours.
         timeout-minutes: 5
         uses: sarisia/actions-status-discord@eb045afee445dc055c18d3d90bd0f244fd062708 # v1.16.0
         with:
