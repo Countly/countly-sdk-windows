@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Web;
 using CountlySDK;
 using CountlySDK.Entities;
 using Newtonsoft.Json.Linq;
@@ -108,6 +109,25 @@ namespace TestProject_common
                 Assert.Equal("Anna", (string)sent["name"]);
                 Assert.Equal(picture, (string)sent["picture"]);
                 Assert.Equal("{\"mood\":\"good\",\"tags\":{\"$push\":\"blue\"}}", sent["custom"].ToString(Newtonsoft.Json.Formatting.None));
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// The characters that separate the parameters of a request, and a '+', which stands for a space there, arrive as a part of the user details
+        /// </summary>
+        public void UserDetails_SeparatorsOfARequest_ArriveUnchanged()
+        {
+            using (MockHttpServer server = InitWithMockServer()) {
+                Countly.UserDetails.Name = "Tom & Jerry";
+                Countly.UserDetails.Picture = "https://example.com/picture.png?size=1&user=2";
+                Countly.UserDetails.Custom.Add("plan", "A+B #1 = 100%");
+                Countly.UserDetails.Push("teams", "R&D");
+
+                JObject sent = JObject.Parse(HttpUtility.ParseQueryString(SaveAndUpload(server).Single().Body)["user_details"]);
+                Assert.Equal("Tom & Jerry", (string)sent["name"]);
+                Assert.Equal("https://example.com/picture.png?size=1&user=2", (string)sent["picture"]);
+                Assert.Equal("{\"plan\":\"A+B #1 = 100%\",\"teams\":{\"$push\":\"R&D\"}}", sent["custom"].ToString(Newtonsoft.Json.Formatting.None));
             }
         }
 

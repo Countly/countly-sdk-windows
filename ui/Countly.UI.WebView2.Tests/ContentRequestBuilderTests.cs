@@ -28,5 +28,13 @@ namespace Countly.UI.WebView2.Tests
             Assert.Equal("cid1", p["content_id"]);
             Assert.Equal("true", p["preview"]);
         }
+
+        [Fact]
+        public void BuildParams_Categories_AreEscapedOnlyWithTheRequest()
+        {
+            var screen = new ContentScreen { Width = 800, Height = 600 };
+            IDictionary<string, object> p = ContentRequestBuilder.BuildParams(screen, new[] { "new users", "R&D", null }, "en", "desktop", null);
+            Assert.Equal("[new users, R&D, ]", p["category"]);
+        }
     }
 }

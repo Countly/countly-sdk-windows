@@ -4,6 +4,7 @@ extern alias tpl;
 using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Web;
 using CountlySDK;
@@ -124,6 +125,42 @@ namespace TestProject_common
             Assert.Equal("7", collection.Get("hour"));
             Assert.Equal("1666683640551", collection.Get("timestamp"));
 
+        }
+
+        [Fact]
+        /// <summary>
+        /// The characters that separate the parameters of a request, and a '+', which stands for a space there, arrive as a part of the value
+        /// </summary>
+        public async Task BuildRequest_ValuesArriveUnchanged()
+        {
+            string value = "Tom & Jerry=1+2 #3 100% \"text\" {a: [b, c]} /path?x;y é 😀\n";
+
+            string request = await new RequestHelper(testRequestHelperInterface).BuildRequest(new Dictionary<string, object> { { "first", value }, { "second", "2" } });
+
+            NameValueCollection collection = HttpUtility.ParseQueryString(request);
+            Assert.Equal(value, collection.Get("first"));
+            Assert.Equal("2", collection.Get("second"));
+        }
+
+        [Fact]
+        /// <summary>
+        /// The server takes a device ID in a new form for a new user, so the device ID keeps the form it was always sent in
+        /// </summary>
+        public async Task DeviceId_KeepsItsForm()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                CountlyConfig cc = TestHelper.GetConfig();
+                cc.serverUrl = server.Url;
+                cc.developerProvidedDeviceId = "jane+home@example.com";
+                Countly.Instance.deferUpload = false;
+                await Countly.Instance.Init(cc);
+
+                await Countly.Instance.ChangeDeviceId("jane+work@example.com", true);
+
+                string request = server.Requests.Single(r => r.Params.ContainsKey("old_device_id")).Body;
+                Assert.Contains("&device_id=jane+work@example.com&", request);
+                Assert.Contains("&old_device_id=jane+home@example.com&", request);
+            }
         }
 
         private class TestRequestHelperInterface : IRequestHelper
