@@ -1553,5 +1553,25 @@ namespace TestProject_common
                 Assert.Single(sent.Where(r => r.Contains("method=sc")));
             }
         }
+
+        [Fact]
+        /// <summary>A slow answer to the consent request of the init pauses the queue and is counted for the health check.</summary>
+        public void Backoff_SlowConsentRequestAtInit_IsCounted()
+        {
+            using (MockHttpServer server = SlowServer(10, mark: "consent=")) {
+                Countly.Instance.requestBackoff.clockMs = () => Interlocked.Read(ref backoffNowMs);
+                CountlyConfig cc = TestHelper.GetConfig();
+                cc.serverUrl = server.Url;
+                cc.consentRequired = true;
+                cc.givenConsent = new Dictionary<CountlyBase.ConsentFeatures, bool> { { CountlyBase.ConsentFeatures.Events, true } };
+                cc.DisableSDKBehaviorSettingsUpdates();
+                cc.DisableHealthCheck();
+                Countly.Instance.Init(cc).Wait();
+
+                Assert.True(Countly.Instance.requestBackoff.IsPaused());
+                Assert.Equal(1, Countly.Instance.moduleHealthCheck.Snapshot().bom);
+                Assert.Equal(1, Countly.Instance.moduleHealthCheck.LogCodeCount("w320"));
+            }
+        }
     }
 }

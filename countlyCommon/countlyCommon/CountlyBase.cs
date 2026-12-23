@@ -2099,6 +2099,12 @@ namespace CountlySDK.CountlyCommon
             moduleServerConfig.InitializeServerConfig(config);
             sessionUpdateInterval = Configuration.sessionUpdateInterval;
 
+            // created before the consent is sent, so that a slow or failed answer to that request is counted
+            string hcAppVersion = (config.MetricOverride != null && config.MetricOverride.ContainsKey("_app_version"))
+                ? config.MetricOverride["_app_version"] : config.appVersion;
+            moduleHealthCheck = new ModuleHealthCheck(requestHelper, () => ServerUrl, config.healthCheckDisabled, hcAppVersion, HealthAreaAllowed);
+            moduleHealthCheck.RegisterHooks();
+
             //consent related
             consentRequired = config.consentRequired;
             if (config.givenConsent != null) {
@@ -2108,11 +2114,6 @@ namespace CountlySDK.CountlyCommon
             moduleRemoteConfig = new ModuleRemoteConfig(requestHelper, () => ServerUrl, Configuration.enableABTestingAutoEnroll);
             moduleFeedback = new ModuleFeedback(requestHelper, () => ServerUrl);
             moduleContent = new ModuleContent(requestHelper, () => ServerUrl);
-
-            string hcAppVersion = (config.MetricOverride != null && config.MetricOverride.ContainsKey("_app_version"))
-                ? config.MetricOverride["_app_version"] : config.appVersion;
-            moduleHealthCheck = new ModuleHealthCheck(requestHelper, () => ServerUrl, config.healthCheckDisabled, hcAppVersion, HealthAreaAllowed);
-            moduleHealthCheck.RegisterHooks();
 
             UtilityHelper.CountlyLogging("[CountlyBase] Finished 'InitBase'");
 
