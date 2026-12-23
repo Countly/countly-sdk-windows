@@ -362,6 +362,18 @@ namespace CountlySDK.CountlyCommon
             return c != null && c.HasValues;
         }
 
+        /// <summary>Reads a whole number setting, which the SDK keeps as an int.</summary>
+        /// <returns>the number, null when the value is no whole number or does not fit an int</returns>
+        private static int? WholeNumber(JToken val)
+        {
+            if (val.Type != JTokenType.Integer) { return null; }
+            try {
+                return (int)val;
+            } catch (OverflowException) {
+                return null;
+            }
+        }
+
         /// <summary>Keeps only known keys with valid types/ranges; drops (and logs) the rest.</summary>
         private JObject Sanitize(JObject c)
         {
@@ -376,23 +388,23 @@ namespace CountlySDK.CountlyCommon
                         ModuleHealthCheck.Track("w121");
                     }
                 } else if (Array.IndexOf(PositiveIntKeys, key) >= 0) {
-                    if (val.Type == JTokenType.Integer && val.Value<long>() > 0) { result[key] = val; } else {
+                    if (WholeNumber(val) > 0) { result[key] = val; } else {
                         UtilityHelper.CountlyLogging("[ModuleServerConfig] Sanitize, dropping invalid positive-int key: " + key, LogLevel.WARNING);
                         ModuleHealthCheck.Track("w121");
                     }
                 } else if (key == ContentZoneIntervalKey) {
-                    if (val.Type == JTokenType.Integer && val.Value<long>() >= ContentZoneIntervalMin) { result[key] = val; } else {
+                    if (WholeNumber(val) >= ContentZoneIntervalMin) { result[key] = val; } else {
                         UtilityHelper.CountlyLogging("[ModuleServerConfig] Sanitize, dropping invalid content zone interval (must be an integer >= " + ContentZoneIntervalMin + "): " + key, LogLevel.WARNING);
                         ModuleHealthCheck.Track("w121");
                     }
                 } else if (key == DropOldRequestTimeKey) {
-                    if (val.Type == JTokenType.Integer && val.Value<long>() >= 0) { result[key] = val; } else {
+                    if (WholeNumber(val) >= 0) { result[key] = val; } else {
                         UtilityHelper.CountlyLogging("[ModuleServerConfig] Sanitize, dropping invalid non-negative-int key: " + key, LogLevel.WARNING);
                         ModuleHealthCheck.Track("w121");
                     }
                 } else if (key == BackoffQueuePercentageKey) {
                     bool isNumber = val.Type == JTokenType.Integer || val.Type == JTokenType.Float;
-                    double share = isNumber ? val.Value<double>() : 0;
+                    double share = isNumber ? (double)val : 0;
                     if (share > 0 && share <= 1) { result[key] = val; } else {
                         UtilityHelper.CountlyLogging("[ModuleServerConfig] Sanitize, dropping invalid queue share (must be a number above 0 and at most 1): " + key, LogLevel.WARNING);
                         ModuleHealthCheck.Track("w121");

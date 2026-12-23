@@ -1224,5 +1224,29 @@ namespace TestProject_common
                 Assert.False(Countly.UserDetails.isChanged);
             }
         }
+
+        [Theory]
+        [InlineData("2147483648")]
+        [InlineData("99999999999999999999999999")]
+        /// <summary>Whole numbers that are too large are ignored like other invalid values, and the init completes.</summary>
+        public void Sanitize_DropsWholeNumbersThatDoNotFit(string value)
+        {
+            string[] keys = { "rqs", "eqs", "sui", "scui", "lkl", "lvs", "lsv", "lbc", "ltlpt", "ltl", "upcl", "czi", "dort", "bom_at", "bom_rqp", "bom_ra", "bom_d" };
+            CountlyConfig defaults = TestHelper.GetConfig();
+            CountlyConfig cc = TestHelper.GetConfig();
+            cc.SetSDKBehaviorSettings("{\"c\":{" + string.Join(",", keys.Select(key => "\"" + key + "\":" + value).ToArray()) + "}}");
+            cc.DisableSDKBehaviorSettingsUpdates();
+
+            Countly.Instance.Init(cc).Wait();
+
+            Assert.NotNull(Countly.Instance.moduleHealthCheck);
+            Assert.Equal(keys.Length, Countly.Instance.moduleHealthCheck.LogCodeCount("w121"));
+            AssertBackoffDefaults();
+            Assert.Equal(0, Countly.Instance.moduleServerConfig.GetDropOldRequestTimeHours());
+            Assert.Equal(100, Countly.Instance.moduleServerConfig.GetUserPropertyCacheLimit());
+            Assert.Equal(defaults.RequestQueueMaxSize, cc.RequestQueueMaxSize);
+            Assert.Equal(defaults.MaxKeyLength, cc.MaxKeyLength);
+            Assert.Equal(defaults.sessionUpdateInterval, cc.sessionUpdateInterval);
+        }
     }
 }
