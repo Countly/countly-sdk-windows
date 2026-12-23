@@ -600,6 +600,58 @@ namespace TestProject_common
             }
         }
 
+        /// <summary>
+        /// Server that answers requests with the given text late, as on a slow network
+        /// </summary>
+        private static MockHttpServer SlowServer(string text, int delayMs)
+        {
+            return new MockHttpServer(body => {
+                if (body.Contains(text)) {
+                    System.Threading.Thread.Sleep(delayMs);
+                }
+                return null;
+            });
+        }
+
+        [Fact]
+        /// <summary>
+        /// Removing the sessions consent ends the session before the SDK waits for the answer to the consent request.
+        /// </summary>
+        public void SessionsConsentRemoved_SessionEndDoesNotWaitForTheServer()
+        {
+            using (MockHttpServer server = SlowServer("consent=", 500)) {
+                Countly.Instance.Init(MockServerConfig(server, true, ConsentFeatures.Sessions)).Wait();
+                Countly.Instance.SessionBegin().Wait();
+
+                Task removal = Countly.Instance.SetConsent(new Dictionary<ConsentFeatures, bool> { { ConsentFeatures.Sessions, false } });
+                Assert.Contains(Countly.Instance.StoredRequests.ToArray(), r => r.Request.Contains("end_session=1"));
+                Countly.Instance.SessionUpdate(7).Wait();
+                removal.Wait();
+                Countly.Instance.Upload().Wait();
+
+                Assert.Equal(new List<string> { "begin", "end" }, SessionCalls(server));
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// When the app gives the sessions consent and takes it back at once, the last choice counts, however slow the server is.
+        /// </summary>
+        public void SessionsConsentTakenBackAtOnce_LastChoiceCounts()
+        {
+            using (MockHttpServer server = SlowServer("consent=", 300)) {
+                Countly.Instance.Init(MockServerConfig(server, true)).Wait();
+                Countly.Instance.SessionBegin().Wait();
+
+                Task given = Countly.Instance.SetConsent(new Dictionary<ConsentFeatures, bool> { { ConsentFeatures.Sessions, true } });
+                Task removed = Countly.Instance.SetConsent(new Dictionary<ConsentFeatures, bool> { { ConsentFeatures.Sessions, false } });
+                Task.WaitAll(given, removed);
+
+                Assert.False(Countly.Instance.IsConsentGiven(ConsentFeatures.Sessions));
+                Assert.Empty(SessionCalls(server));
+            }
+        }
+
         [Fact]
         /// <summary>
         /// A session-timer tick that lands after Halt must not throw: Halt nulls the modules while

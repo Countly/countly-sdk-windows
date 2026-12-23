@@ -2679,28 +2679,38 @@ namespace CountlySDK.CountlyCommon
 
             if (valuesToUpdate.Count > 0) {
                 //send request of the consent changes
-                if (action == ConsentChangedAction.ConsentUpdated || action == ConsentChangedAction.Initialization) {
-                    await SendConsentChanges(givenConsent);
-                    if (action == ConsentChangedAction.ConsentUpdated) {
-                        NotifyContentTrigger(ContentTrigger.Of(ContentTriggers.KeyConsent));
-                    }
+                bool sendChanges = action == ConsentChangedAction.ConsentUpdated || action == ConsentChangedAction.Initialization;
+                if (sendChanges) {
+                    await AddConsentRequest(givenConsent);
                 }
 
                 if (action == ConsentChangedAction.ConsentUpdated || action == ConsentChangedAction.DeviceIDChangedNotMerged) {
-                    await ActionsOnConsentChanges(valuesToUpdate, action);
+                    //features without consent stop before the SDK waits for the network
+                    await ActionsOnConsentChanges(valuesToUpdate.Where(change => !change.Value), action);
+                }
+
+                if (sendChanges) {
+                    await Upload();
+                }
+
+                if (action == ConsentChangedAction.ConsentUpdated) {
+                    NotifyContentTrigger(ContentTrigger.Of(ContentTriggers.KeyConsent));
+                    await ActionsOnConsentChanges(valuesToUpdate.Where(change => change.Value), action);
                 }
             }
         }
 
-        private async Task ActionsOnConsentChanges(Dictionary<ConsentFeatures, bool> updatedConsents, ConsentChangedAction action)
+        private async Task ActionsOnConsentChanges(IEnumerable<KeyValuePair<ConsentFeatures, bool>> updatedConsents, ConsentChangedAction action)
         {
             //react to consent changes locally
             foreach (KeyValuePair<ConsentFeatures, bool> entryChanges in updatedConsents) {
                 bool isGiven = entryChanges.Value;
                 ConsentFeatures feature = entryChanges.Key;
 
-                //mark changes locally
-                givenConsent[feature] = isGiven;
+                if (IsConsentGiven(feature) != isGiven) {
+                    //a later call changed the consent again while this one waited, and it runs the actions itself
+                    continue;
+                }
 
                 //do special actions
                 switch (feature) {
@@ -2750,6 +2760,16 @@ namespace CountlySDK.CountlyCommon
 
         internal async Task SendConsentChanges(Dictionary<ConsentFeatures, bool> updatedConsentChanges)
         {
+            await AddConsentRequest(updatedConsentChanges);
+            await Upload();
+        }
+
+        /// <summary>
+        /// Queues a request with the given consent values, without sending it
+        /// </summary>
+        /// <param name="updatedConsentChanges">consent of each feature</param>
+        private async Task AddConsentRequest(Dictionary<ConsentFeatures, bool> updatedConsentChanges)
+        {
             //create the required merge request
             TimeInstant timeInstant = timeHelper.GetUniqueInstant();
             string consentParam = requestHelper.CreateConsentUpdateRequest(updatedConsentChanges);
@@ -2757,9 +2777,7 @@ namespace CountlySDK.CountlyCommon
             Dictionary<string, object> requestParams =
                    new Dictionary<string, object> { { "consent", consentParam } };
             string request = await requestHelper.BuildRequest(requestParams);
-            //add the request to queue and upload it
             await AddRequest(request);
-            await Upload();
         }
 
 
