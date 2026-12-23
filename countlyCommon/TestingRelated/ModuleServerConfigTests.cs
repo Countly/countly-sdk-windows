@@ -916,7 +916,7 @@ namespace TestProject_common
                 EnqueueNamed("r1", true);
                 EnqueueNamed("r2", false);
 
-                Assert.True(Countly.Instance.Upload().Result);
+                Assert.False(Countly.Instance.Upload().Result);
                 Assert.Equal(new List<string> { "r1" }, SentNames(server));
 
                 Interlocked.Add(ref backoffNowMs, RequestBackoff.MaxPauseMs - 1);
@@ -1335,6 +1335,67 @@ namespace TestProject_common
 
                 Assert.Equal(sentBeforeThePause, server.Requests.Count - sentBefore);
                 Assert.True(Countly.Instance.requestBackoff.IsPaused());
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// The calls that record something report it as not sent while it waits for the pause. The slow request that
+        /// starts the pause was sent, so its call reports success.
+        /// </summary>
+        public void Backoff_WaitingData_IsReportedAsNotSent()
+        {
+            using (MockHttpServer server = SlowServer(10, mark: "slow_event")) {
+                InitForBackoff(server, "{\"c\":{}}");
+
+                Assert.True(Countly.RecordEvent("slow_event").Result);
+                Assert.True(Countly.Instance.requestBackoff.IsPaused());
+                Assert.True(Countly.Instance.Upload().Result);
+
+                Assert.False(Countly.RecordEvent("waiting_event").Result);
+                Assert.False(Countly.RecordException("waiting_crash").Result);
+
+                Interlocked.Add(ref backoffNowMs, 60000);
+                Assert.True(Countly.Instance.Upload().Result);
+            }
+        }
+
+        /// <summary>
+        /// A content display that shows nothing
+        /// </summary>
+        private class EmptyDisplay : IContentDisplay
+        {
+            public ContentScreen GetScreen()
+            {
+                return new ContentScreen { Width = 800, Height = 600 };
+            }
+
+            public void Present(ContentPlacement portrait, ContentPlacement landscape, string url, Action onClosed)
+            {
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// An event that triggers content asks for no content while it waits for the pause, because the server does not
+        /// know the event yet.
+        /// </summary>
+        public void Backoff_ContentTrigger_NoContentRequestWhileItWaits()
+        {
+            using (MockHttpServer server = SlowServer(10)) {
+                InitForBackoff(server, "{\"c\":{\"jte\":[\"purchase\",\"refund\"]}}");
+                Countly.Instance.SetContentDisplay(new EmptyDisplay());
+                EnqueueNamed("r1", true);
+                Countly.Instance.Upload().Wait();
+
+                Countly.RecordEvent("purchase").Wait();
+                Thread.Sleep(1500);
+                Assert.DoesNotContain(server.Requests, r => r.Path.StartsWith("/o/sdk/content"));
+
+                Interlocked.Add(ref backoffNowMs, 60000);
+                Countly.RecordEvent("refund").Wait();
+                WaitUpTo15Seconds(() => server.Requests.Any(r => r.Path.StartsWith("/o/sdk/content")));
+                Assert.Contains(server.Requests, r => r.Path.StartsWith("/o/sdk/content"));
             }
         }
     }

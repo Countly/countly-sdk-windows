@@ -335,7 +335,7 @@ namespace CountlySDK.CountlyCommon
         /// <summary>
         /// Upload sessions, events &amp; exception queues
         /// </summary>
-        /// <returns>True if success</returns>
+        /// <returns>True if success, false when an upload failed or data waits for the end of a pause after a slow answer</returns>
         internal async Task<bool> Upload()
         {
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'Upload'");
@@ -420,8 +420,11 @@ namespace CountlySDK.CountlyCommon
             StoredRequest sr = null;
 
             lock (sync) {
-                if (uploadInProgress || IsQueuePaused("UploadStoredRequests")) {
+                if (uploadInProgress) {
                     return true;
+                }
+                if (IsHeldBack("UploadStoredRequests", StoredRequests.Count)) {
+                    return false;
                 }
                 uploadInProgress = true;
 
@@ -465,16 +468,18 @@ namespace CountlySDK.CountlyCommon
         }
 
         /// <summary>
-        /// Tells whether queued data waits now, because the request queue is paused after a slow answer; called with sync held
+        /// Tells whether something waits that may not be sent now, because the request queue is paused after a slow answer;
+        /// called with sync held
         /// </summary>
         /// <param name="caller">name of the upload method, for the log line</param>
-        /// <returns>true while nothing queued may be sent</returns>
-        private bool IsQueuePaused(string caller)
+        /// <param name="waiting">how much waits for the upload method, 0 when it has nothing to send</param>
+        /// <returns>true while the pause holds it back</returns>
+        private bool IsHeldBack(string caller, int waiting)
         {
-            if (!requestBackoff.IsPaused()) {
+            if (waiting == 0 || !requestBackoff.IsPaused()) {
                 return false;
             }
-            UtilityHelper.CountlyLogging("[CountlyBase] " + caller + ", the request queue is paused after a slow answer");
+            UtilityHelper.CountlyLogging("[CountlyBase] " + caller + ", [" + waiting + "] waiting, the request queue is paused after a slow answer");
             return true;
         }
 
@@ -537,8 +542,11 @@ namespace CountlySDK.CountlyCommon
             SessionEvent sessionEvent = null;
 
             lock (sync) {
-                if (uploadInProgress || IsQueuePaused("UploadSessions")) {
+                if (uploadInProgress) {
                     return true;
+                }
+                if (IsHeldBack("UploadSessions", Sessions.Count)) {
+                    return false;
                 }
                 uploadInProgress = true;
 
@@ -980,8 +988,11 @@ namespace CountlySDK.CountlyCommon
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'UploadEvents'");
             lock (sync) {
                 // Allow uploading in one thread only
-                if (uploadInProgress || IsQueuePaused("UploadEvents")) {
+                if (uploadInProgress) {
                     return true;
+                }
+                if (IsHeldBack("UploadEvents", Events.Count)) {
+                    return false;
                 }
 
                 uploadInProgress = true;
@@ -1206,8 +1217,11 @@ namespace CountlySDK.CountlyCommon
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'UploadExceptions'");
             lock (sync) {
                 // Allow uploading in one thread only
-                if (uploadInProgress || IsQueuePaused("UploadExceptions")) {
+                if (uploadInProgress) {
                     return true;
+                }
+                if (IsHeldBack("UploadExceptions", Exceptions.Count)) {
+                    return false;
                 }
 
                 uploadInProgress = true;
@@ -1298,8 +1312,11 @@ namespace CountlySDK.CountlyCommon
                 }
 
                 // Allow uploading in one thread only
-                if (uploadInProgress || IsQueuePaused("UploadUserDetails")) {
+                if (uploadInProgress) {
                     return true;
+                }
+                if (IsHeldBack("UploadUserDetails", 1)) {
+                    return false;
                 }
 
                 uploadInProgress = true;
