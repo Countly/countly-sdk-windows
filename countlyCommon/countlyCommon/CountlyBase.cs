@@ -498,7 +498,7 @@ namespace CountlySDK.CountlyCommon
                 return;
             }
 
-            int remaining = StoredRequests.Count;
+            int remaining = GetWaitingRequestCount();
             if (remaining > Configuration.RequestQueueMaxSize * serverConfig.GetBackoffQueuePercentage()) {
                 UtilityHelper.CountlyLogging("[CountlyBase] StartBackoffIfSlow, slow answer, but [" + remaining + "] requests are waiting, so sending goes on");
                 return;
@@ -942,7 +942,12 @@ namespace CountlySDK.CountlyCommon
 
         }
 
-        private int GetRemainingRequestCount()
+        /// <summary>
+        /// Counts the requests it takes to send everything that waits: stored requests, sessions, crash reports, events in
+        /// requests of 15, and changed user details
+        /// </summary>
+        /// <returns>number of requests</returns>
+        private int GetWaitingRequestCount()
         {
             int sC, exC, evC, rC, uC;
 
@@ -954,7 +959,16 @@ namespace CountlySDK.CountlyCommon
                 uC = UserDetails.isChanged ? 1 : 0;
             }
 
-            return Math.Max(sC + exC + evC + rC + uC - 1, 0);
+            return sC + exC + evC + rC + uC;
+        }
+
+        /// <summary>
+        /// Counts the requests that are left after the one that is sent now, for its "rr" parameter
+        /// </summary>
+        /// <returns>number of requests</returns>
+        private int GetRemainingRequestCount()
+        {
+            return Math.Max(GetWaitingRequestCount() - 1, 0);
         }
 
         /// <summary>

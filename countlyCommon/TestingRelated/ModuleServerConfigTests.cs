@@ -1308,5 +1308,34 @@ namespace TestProject_common
                 Assert.Equal(0, Countly.Instance.moduleHealthCheck.Snapshot().bom);
             }
         }
+
+        [Theory]
+        [InlineData("events", 3)]
+        [InlineData("crashes", 2)]
+        /// <summary>
+        /// Waiting events, 15 per request, and crashes count for the accepted share of the queue as stored requests do:
+        /// with a queue size of 4, slow answers do not pause before 2 requests are left.
+        /// </summary>
+        public void Backoff_WaitingEventsAndCrashes_CountForTheShare(string kind, int sentBeforeThePause)
+        {
+            using (MockHttpServer server = SlowServer(10, mark: "timestamp=")) {
+                InitForBackoff(server, "{\"c\":{\"bom_rqp\":0.5}}", 4);
+                Countly.Instance.deferUpload = true;
+                for (int i = 0; i < (kind == "events" ? 75 : 4); i++) {
+                    if (kind == "events") {
+                        Countly.RecordEvent("event_" + i).Wait();
+                    } else {
+                        Countly.RecordException("crash_" + i).Wait();
+                    }
+                }
+                Countly.Instance.deferUpload = false;
+                int sentBefore = server.Requests.Count;
+
+                Countly.Instance.Upload().Wait();
+
+                Assert.Equal(sentBeforeThePause, server.Requests.Count - sentBefore);
+                Assert.True(Countly.Instance.requestBackoff.IsPaused());
+            }
+        }
     }
 }
