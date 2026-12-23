@@ -25,21 +25,11 @@ namespace CountlySDK.CountlyCommon
         /// </summary>
         internal Func<long> clockMs = SystemClockMs;
 
-        private readonly Action resume;
         private readonly object backoffLock = new object();
-        private long pausedUntilMs = 0;
-        private System.Threading.Timer resumeTimer = null;
+        private long pausedUntilMs;
+        private System.Threading.Timer resumeTimer;
         // the running pause, null when there is none; a timer callback of an ended pause finds another one here and does nothing
-        private object currentPause = null;
-
-        /// <summary>
-        /// Creates the backoff of a request queue
-        /// </summary>
-        /// <param name="resume">sends the queue again once a pause has ended by itself</param>
-        internal RequestBackoff(Action resume)
-        {
-            this.resume = resume;
-        }
+        private object currentPause;
 
         /// <summary>
         /// The current time of the backoff clock
@@ -68,14 +58,16 @@ namespace CountlySDK.CountlyCommon
         /// Pauses the request queue for the given duration, after which it is sent again by itself
         /// </summary>
         /// <param name="durationSeconds">length of the pause, at least 1 second; a longer one than MaxPauseMs is cut to it</param>
-        internal void Start(int durationSeconds)
+        /// <param name="resume">sends the queue again once the pause has ended by itself</param>
+        internal void Start(int durationSeconds, Action resume)
         {
             long durationMs = Math.Min(durationSeconds * 1000L, MaxPauseMs);
             lock (backoffLock) {
                 EndPause();
                 pausedUntilMs = NowMs() + durationMs;
-                currentPause = new object();
-                resumeTimer = new System.Threading.Timer(OnPauseElapsed, currentPause, durationMs, System.Threading.Timeout.Infinite);
+                object pause = new object();
+                currentPause = pause;
+                resumeTimer = new System.Threading.Timer(state => OnPauseElapsed(pause, resume), null, durationMs, System.Threading.Timeout.Infinite);
             }
         }
 
@@ -105,7 +97,8 @@ namespace CountlySDK.CountlyCommon
         /// Ends the pause once its duration has passed and sends the queue again
         /// </summary>
         /// <param name="pause">the pause the timer was started for</param>
-        private void OnPauseElapsed(object pause)
+        /// <param name="resume">sends the queue again</param>
+        private void OnPauseElapsed(object pause, Action resume)
         {
             lock (backoffLock) {
                 if (pause != currentPause) {

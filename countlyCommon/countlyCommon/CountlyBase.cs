@@ -66,15 +66,7 @@ namespace CountlySDK.CountlyCommon
         internal ModuleContent moduleContent;
         internal ModuleServerConfig moduleServerConfig;
         internal ModuleHealthCheck moduleHealthCheck;
-        internal readonly RequestBackoff requestBackoff;
-
-        /// <summary>
-        /// Creates the SDK instance with its request queue backoff
-        /// </summary>
-        protected CountlyBase()
-        {
-            requestBackoff = new RequestBackoff(OnBackoffEnded);
-        }
+        internal readonly RequestBackoff requestBackoff = new RequestBackoff();
 
         public abstract string sdkName();
 
@@ -519,7 +511,7 @@ namespace CountlySDK.CountlyCommon
 
             int durationSeconds = serverConfig.GetBackoffDurationSeconds();
             UtilityHelper.CountlyLogging("[CountlyBase] StartBackoffIfSlow, the server answered in [" + answerMs + "] ms, pausing the request queue for [" + durationSeconds + "] seconds");
-            requestBackoff.Start(durationSeconds);
+            requestBackoff.Start(durationSeconds, OnBackoffEnded);
             healthCheck?.LogBackoff();
         }
 
