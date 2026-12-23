@@ -193,6 +193,7 @@ namespace CountlyTestAot
                 CapturedRequest merge = server.WaitFor(r => r.Get("old_device_id") == offlineDeviceId);
                 Check("device ID", "change with merge sends old_device_id", merge != null && merge.Get("device_id") == "aot-merged-device", merge?.Get("device_id"));
 
+                await Countly.Instance.SessionBegin();
                 await Countly.Instance.SessionEnd();
                 CapturedRequest end = server.WaitFor(r => r.Get("end_session") == "1");
                 Check("sessions", "end_session arrives", end != null, null);
