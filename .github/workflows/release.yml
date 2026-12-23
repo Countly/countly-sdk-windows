@@ -259,12 +259,13 @@ jobs:
         timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
+          # Slack drops a longer text without an error, and the Discord action cuts its text at 4096.
+          LIMIT: ${{ matrix.channel == 'Slack' && 2300 || 3800 }}
         run: |
           delimiter="EOF_$(openssl rand -hex 16)"
           {
             echo "body<<$delimiter"
-            # Slack drops a longer text without an error.
-            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq 'if (.body | length) > 2300 then .body[0:2300] + "\n..." else .body end'
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq 'if (.body | length) > (env.LIMIT | tonumber) then .body[0:(env.LIMIT | tonumber)] + "\n..." else .body end'
             echo "$delimiter"
           } >> "$GITHUB_OUTPUT"
       - name: Slack
