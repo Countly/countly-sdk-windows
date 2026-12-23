@@ -274,10 +274,14 @@ jobs:
               "html_url": "${{ env.RELEASE_URL }}"
             }
       - name: Discord
+        # Discord gets the announcement also when Slack refused it.
+        if: ${{ !cancelled() && steps.release.outcome != 'failure' }}
         uses: sarisia/actions-status-discord@eb045afee445dc055c18d3d90bd0f244fd062708 # v1.16.0
         with:
           webhook: ${{ secrets.DISCORD_WEBHOOK_URL }}
           nodetail: true
+          # By default the action hides a refused announcement behind a green run.
+          nofail: false
           title: New ${{ github.repository }} version ${{ env.TAG }} published by ${{ inputs.requested_by || github.actor }}
           description: |
             Release URL: ${{ env.RELEASE_URL }}
