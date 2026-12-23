@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Web;
 using CountlySDK;
 using CountlySDK.CountlyCommon.Entities;
@@ -472,6 +473,88 @@ namespace TestProject_common
 
                 string crash = WaitForRequest(server, p => p.ContainsKey("crash"))["crash"];
                 Assert.InRange(JObject.Parse(crash)["_run"].Value<long>(), 0, 60);
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// What was recorded before a device ID change without merge goes out under the old device ID, also without a session.
+        /// </summary>
+        public void DeviceIdChangeWithoutSession_OldDataKeepsOldId()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.Init(MockServerConfig(server, false)).Wait();
+                Countly.Instance.RecordView("home").Wait();
+                Countly.UserDetails.Name = "Old User";
+
+                Countly.Instance.ChangeDeviceId("new-device-id", false).Wait();
+                Countly.Instance.RecordView("next").Wait();
+
+                Assert.Equal(TestHelper.DEVICE_ID, WaitForRequest(server, p => HasUserDetails(p, "Old User"))["device_id"]);
+                Assert.Equal(TestHelper.DEVICE_ID, Assert.Single(server.Requests.Where(IsViewEnd)).Params["device_id"]);
+                Assert.Equal("new-device-id", WaitForRequest(server, p => p.ContainsKey("events") && p["events"].Contains("\"next\""))["device_id"]);
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// An event the server could not take before a device ID change without merge is sent under the old device ID.
+        /// </summary>
+        public void DeviceIdChange_UnsentEventKeepsOldId()
+        {
+            bool serverWorks = false;
+            using (MockHttpServer server = new MockHttpServer(null, body => serverWorks || !body.Contains("events=") ? 200 : 500)) {
+                Countly.Instance.Init(MockServerConfig(server, false)).Wait();
+                Countly.RecordEvent("purchase").Wait();
+                Assert.Single(Countly.Instance.Events);
+                serverWorks = true;
+
+                Countly.Instance.ChangeDeviceId("new-device-id", false).Wait();
+
+                Assert.Empty(Countly.Instance.Events);
+                Assert.Empty(Countly.Instance.StoredRequests);
+                Assert.All(server.Requests.Where(r => r.Params.ContainsKey("events")), r => Assert.Equal(TestHelper.DEVICE_ID, r.Params["device_id"]));
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// A session the app begins while the device ID changes begins once, under the new device ID.
+        /// </summary>
+        public void SessionBeginDuringDeviceIdChange_BeginsUnderNewId()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.Init(MockServerConfig(server, false)).Wait();
+                Countly.Instance.SessionBegin().Wait();
+
+                Task change = Countly.Instance.ChangeDeviceId("new-device-id", false);
+                Task begin = Countly.Instance.SessionBegin();
+                Task.WaitAll(change, begin);
+
+                Assert.Equal(new List<string> { "begin", "end", "begin" }, SessionCalls(server));
+                Assert.Equal(new List<string> { TestHelper.DEVICE_ID, TestHelper.DEVICE_ID, "new-device-id" },
+                    SessionRequests(server).Select(p => p["device_id"]).ToList());
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// A session the app begins while the app key changes begins once, with the new app key.
+        /// </summary>
+        public void SessionBeginDuringAppKeyChange_BeginsWithNewAppKey()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                CountlyConfig cc = MockServerConfig(server, false);
+                Countly.Instance.Init(cc).Wait();
+                Countly.Instance.SessionBegin().Wait();
+
+                Task change = Countly.Instance.ChangeAppKey("NEW_APP_KEY");
+                Task begin = Countly.Instance.SessionBegin();
+                Task.WaitAll(change, begin);
+
+                Assert.Equal(new List<string> { "begin", "end", "begin" }, SessionCalls(server));
+                Assert.Equal(new List<string> { cc.appKey, cc.appKey, "NEW_APP_KEY" },
+                    SessionRequests(server).Select(p => p["app_key"]).ToList());
             }
         }
 

@@ -169,6 +169,10 @@ namespace CountlySDK.CountlyCommon
         // True while the update timer runs
         private bool updateTimerRunning = false;
 
+        // How many device ID or app key changes are going on. Until they are done nothing is uploaded and no session begins,
+        // so nothing of the new user or app can go out under the old device ID or app key, or the other way around
+        private int userChangesInProgress = 0;
+
         //holds device info
         internal Device DeviceData = new Device();
 
@@ -383,7 +387,7 @@ namespace CountlySDK.CountlyCommon
             int previousPending = int.MaxValue;
 
             while (true) {
-                if (deferUpload) {
+                if (deferUpload || userChangesInProgress > 0) {
                     return true;
                 }
 
@@ -2075,6 +2079,11 @@ namespace CountlySDK.CountlyCommon
             automaticSessionTrackingStarted = true;
             StartUpdateTimer();
 
+            if (userChangesInProgress > 0) {
+                UtilityHelper.CountlyLogging("[CountlyBase] SessionBegin, the device ID or app key is changing, the session begins afterwards");
+                return;
+            }
+
             if (!IsConsentGiven(ConsentFeatures.Sessions)) {
                 UtilityHelper.CountlyLogging("[CountlyBase] SessionBegin, no consent for sessions, the session begins once it is given");
                 await SendStoredData();
@@ -2180,7 +2189,7 @@ namespace CountlySDK.CountlyCommon
                 //reportViewDuration forgets the view only after its upload, so a second call would end it again
                 lastView = null;
                 lastViewStart = 0;
-                if (SessionsCanBeTracked()) {
+                if (SessionsCanBeTracked() && userChangesInProgress == 0) {
                     UtilityHelper.CountlyLogging("[CountlyBase] SessionEnd, no session is running, ignoring", LogLevel.WARNING);
                     ModuleHealthCheck.Track("w760", "sessions");
                 }
@@ -2190,6 +2199,45 @@ namespace CountlySDK.CountlyCommon
             await EndSessionInternal();
         }
 
+
+        /// <summary>
+        /// Queues everything recorded so far under the current device ID and app key, before one of them changes: the end of the
+        /// running view, the events and crash reports, the pending user details and the end of the running session. An event or
+        /// a crash report that is being sent is left out.
+        /// </summary>
+        private async Task QueueDataOfCurrentUser()
+        {
+            reportViewDuration();
+            // reportViewDuration forgets the view only after its upload, and the session end would end the view again
+            lastView = null;
+            lastViewStart = 0;
+
+            await MoveToRequestQueue(recordedEvent => eventsInFlight == null || !eventsInFlight.Contains(recordedEvent), exception => exception != exceptionInFlight, AppKey);
+            UserDetails.Save();
+            if (!Configuration.autoSendUserDetails && UserDetails.isChanged && IsConsentGiven(ConsentFeatures.Users)) {
+                UserDetails.isChanged = false;
+                SaveUserDetails();
+                await AddUserDetailsRequest(RequestHelper.Json(UserDetails));
+            }
+            await RecordCustomModifiers();
+            if (sessionRunning) {
+                moduleHealthCheck?.RecordUsage("sessions", "end:a");
+                await EndSessionInternal();
+            }
+        }
+
+        /// <summary>
+        /// After a device ID or app key change: begins a session if the app has one going on, and sends the queued requests
+        /// </summary>
+        private async Task ContinueAfterUserChange()
+        {
+            if (automaticSessionTrackingStarted) {
+                moduleHealthCheck?.RecordUsage("sessions", "begin:a");
+                await SessionBeginInternal();
+            } else {
+                await Upload();
+            }
+        }
 
         /// <summary>
         /// Change this devices Id
@@ -2230,23 +2278,17 @@ namespace CountlySDK.CountlyCommon
                 //Cancel all timed events
                 CancelAllTimedEvents();
 
-                bool sessionWasStarted = automaticSessionTrackingStarted;
-
-                if (sessionWasStarted) {
-                    //we need to end the session only if it was started previously
-                    moduleHealthCheck?.RecordUsage("sessions", "end:a");
-                    await EndSessionInternal();
+                lock (sync) { userChangesInProgress++; }
+                try {
+                    await QueueDataOfCurrentUser();
+                    await DeviceData.SetPreferredDeviceIdMethod(DeviceIdMethodInternal.developerSupplied, newDeviceId);
+                    if (consentRequired) {
+                        await RemoveAllConsentInternal();
+                    }
+                } finally {
+                    lock (sync) { userChangesInProgress--; }
                 }
-                await RecordCustomModifiers();
-                await DeviceData.SetPreferredDeviceIdMethod(DeviceIdMethodInternal.developerSupplied, newDeviceId);
-                if (consentRequired) {
-                    await RemoveAllConsentInternal();
-                }
-                if (sessionWasStarted) {
-                    //restart the session only if an automatic one was started before
-                    moduleHealthCheck?.RecordUsage("sessions", "begin:a");
-                    await SessionBeginInternal();
-                }
+                await ContinueAfterUserChange();
                 if (Configuration.remoteConfigAutomaticDownloadTriggers) {
                     await RemoteConfig().DownloadKeys();
                 }
@@ -2347,39 +2389,19 @@ namespace CountlySDK.CountlyCommon
                 return;
             }
 
-            bool sessionWasRunning = sessionRunning;
-
-            reportViewDuration();
-            // reportViewDuration forgets the view only after its upload, and the session end would end the view again
-            lastView = null;
-            lastViewStart = 0;
-
-            await MoveToRequestQueue(recordedEvent => eventsInFlight == null || !eventsInFlight.Contains(recordedEvent), exception => exception != exceptionInFlight, AppKey);
-            UserDetails.Save();
-            if (!Configuration.autoSendUserDetails && UserDetails.isChanged && IsConsentGiven(ConsentFeatures.Users)) {
-                UserDetails.isChanged = false;
-                SaveUserDetails();
-                await AddUserDetailsRequest(RequestHelper.Json(UserDetails));
-            }
-            await RecordCustomModifiers();
-            if (sessionWasRunning) {
-                moduleHealthCheck?.RecordUsage("sessions", "end:a");
-                await EndSessionInternal();
-            } else {
-                await Upload();
-            }
-
-            lock (sync) {
-                AppKey = appKey;
+            lock (sync) { userChangesInProgress++; }
+            try {
+                await QueueDataOfCurrentUser();
+                lock (sync) {
+                    AppKey = appKey;
+                }
+            } finally {
+                lock (sync) { userChangesInProgress--; }
             }
             UtilityHelper.CountlyLogging("[CountlyBase] ChangeAppKey, app key changed");
             moduleRemoteConfig?.ClearValues();
 
-            if (sessionWasRunning) {
-                moduleHealthCheck?.RecordUsage("sessions", "begin:a");
-                await SessionBeginInternal();
-            }
-
+            await ContinueAfterUserChange();
             await SendCatchUpRequests();
         }
 

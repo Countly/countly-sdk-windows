@@ -576,10 +576,14 @@ namespace TestProject_common
         /// </summary>
         public void Modifiers_DeviceIdChangeWithoutMerge_SentUnderOldId()
         {
-            ValidateSingleModifierRequest(() => {
+            using (MockHttpServer server = InitWithMockServer()) {
                 Countly.UserDetails.Increment("visits");
                 Countly.Instance.ChangeDeviceId("new_device_id").Wait();
-            }, TestHelper.Dict("visits", TestHelper.Dict("$inc", 1)));
+
+                List<MockHttpServer.RequestInfo> requests = UserDetailsRequests(server);
+                Assert.Single(requests);
+                ValidateCustomRequest(requests[0], TestHelper.Dict("visits", TestHelper.Dict("$inc", 1)));
+            }
         }
 
         [Fact]
