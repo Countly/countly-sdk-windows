@@ -203,7 +203,7 @@ def cmd_notes(args):
     notes, _ = sources.release_notes(REPO_ROOT, plan, config)
     notes = notes.strip()
     if not notes:
-        print(f"::warning::no changelog section for {plan.tag}, the announcement sends the GitHub release text")
+        print(f"::warning::no changelog section for {plan.tag}, an announcement would send the GitHub release text")
         return
     outputs({
         "discord_notes": sources.clip_notes(notes, DISCORD_NOTES_LIMIT, "..."),
