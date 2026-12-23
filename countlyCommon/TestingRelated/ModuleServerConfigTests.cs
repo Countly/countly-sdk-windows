@@ -606,12 +606,12 @@ namespace TestProject_common
         private long backoffNowMs = 1000000;
 
         /// <summary>
-        /// A server that takes the given seconds of the test clock to answer each queued request marked "slow"
+        /// A server that takes the given seconds of the test clock to answer each request whose body holds the mark
         /// </summary>
-        private MockHttpServer SlowServer(int answerSeconds, Func<string, int> status = null)
+        private MockHttpServer SlowServer(int answerSeconds, Func<string, int> status = null, string mark = "slow=1")
         {
             return new MockHttpServer((body) => {
-                if (body.Contains("slow=1")) {
+                if (body.Contains(mark)) {
                     Interlocked.Add(ref backoffNowMs, answerSeconds * 1000L);
                 }
                 return null;
@@ -622,7 +622,7 @@ namespace TestProject_common
         /// Inits the SDK against the server with the given behavior settings, without the health check request, on the
         /// test clock, and empties the request queue
         /// </summary>
-        private void InitForBackoff(MockHttpServer server, string settings, int maxQueueSize = 1000)
+        private void InitForBackoff(MockHttpServer server, string settings, int maxQueueSize = 1000, bool autoSendUserDetails = true)
         {
             CountlyConfig cc = TestHelper.GetConfig();
             cc.serverUrl = server.Url;
@@ -630,6 +630,7 @@ namespace TestProject_common
             cc.SetMaxRequestQueueSize(maxQueueSize);
             cc.SetSDKBehaviorSettings(settings);
             cc.DisableSDKBehaviorSettingsUpdates();
+            cc.autoSendUserDetails = autoSendUserDetails;
             Countly.Instance.requestBackoff.clockMs = () => Interlocked.Read(ref backoffNowMs);
             Countly.Instance.Init(cc).Wait();
             Countly.Instance.StoredRequests.Clear();
@@ -650,6 +651,17 @@ namespace TestProject_common
         {
             string request = "app_key=" + TestHelper.APP_KEY + "&timestamp=" + (timestampMs == 0 ? EpochMs() : timestampMs) + "&name=" + name + (slow ? "&slow=1" : "");
             Countly.Instance.StoredRequests.Enqueue(new StoredRequest(request));
+        }
+
+        /// <summary>
+        /// Waits until the condition holds, or 15 seconds have passed
+        /// </summary>
+        private static void WaitUpTo15Seconds(Func<bool> condition)
+        {
+            DateTime deadline = DateTime.UtcNow.AddSeconds(15);
+            while (!condition() && DateTime.UtcNow < deadline) {
+                Thread.Sleep(50);
+            }
         }
 
         /// <summary>
@@ -769,10 +781,7 @@ namespace TestProject_common
                 Countly.Instance.Upload().Wait();
                 Assert.Equal(new List<string> { "r1" }, SentNames(server));
 
-                DateTime deadline = DateTime.UtcNow.AddSeconds(15);
-                while (SentNames(server).Count < 2 && DateTime.UtcNow < deadline) {
-                    Thread.Sleep(50);
-                }
+                WaitUpTo15Seconds(() => SentNames(server).Count == 2);
                 Assert.Equal(new List<string> { "r1", "r2" }, SentNames(server));
             }
         }
@@ -942,6 +951,63 @@ namespace TestProject_common
                 Assert.Contains(server.Requests, r => r.Params.ContainsKey("crash") && r.Params["crash"].Contains("paused_crash"));
                 Assert.Empty(Countly.Instance.Events);
                 Assert.Empty(Countly.Instance.Exceptions);
+            }
+        }
+
+        [Theory]
+        [InlineData("event")]
+        [InlineData("crash")]
+        [InlineData("user details")]
+        /// <summary>
+        /// Events, crashes and user details are sent on their own and not as stored requests. A slow answer to one of
+        /// them pauses sending too, and is counted.
+        /// </summary>
+        public void Backoff_SlowAnswerToOtherData_Pauses(string kind)
+        {
+            using (MockHttpServer server = SlowServer(10, null, "slow_data")) {
+                InitForBackoff(server, "{\"c\":{}}", 1000, false);
+                if (kind == "event") {
+                    Countly.RecordEvent("slow_data").Wait();
+                } else if (kind == "crash") {
+                    Countly.RecordException("slow_data").Wait();
+                } else {
+                    // the save starts the upload in the background
+                    Countly.UserDetails.Name = "slow_data";
+                    Countly.UserDetails.Save();
+                    WaitUpTo15Seconds(() => Countly.Instance.requestBackoff.IsPaused());
+                }
+                Assert.Single(server.Requests.Where(r => r.Body.Contains("slow_data")));
+                Assert.True(Countly.Instance.requestBackoff.IsPaused());
+                Assert.Equal(1, Countly.Instance.moduleHealthCheck.Snapshot().bom);
+
+                int sentBefore = server.Requests.Count;
+                Countly.RecordEvent("waiting_event").Wait();
+                Assert.Equal(sentBefore, server.Requests.Count);
+
+                Interlocked.Add(ref backoffNowMs, 60000);
+                Countly.Instance.Upload().Wait();
+                Assert.Single(server.Requests.Where(r => r.Body.Contains("waiting_event")));
+            }
+        }
+
+        [Theory]
+        [InlineData(23, true)]
+        [InlineData(25, false)]
+        /// <summary>
+        /// Sessions stored by an earlier SDK version are sent on their own. A slow answer to one pauses sending when the
+        /// session is recent, and not when it is older than the age limit of 24 hours.
+        /// </summary>
+        public void Backoff_SlowAnswerToStoredSession_PausesWhenRecent(int ageHours, bool pauses)
+        {
+            using (MockHttpServer server = SlowServer(10)) {
+                InitForBackoff(server, "{\"c\":{}}");
+                Countly.Instance.Sessions.Add(new BeginSession { Content = "/i?app_key=" + TestHelper.APP_KEY + "&device_id=" + TestHelper.DEVICE_ID + "&begin_session=1&timestamp=" + (EpochMs() - ageHours * 3600000L) + "&slow=1" });
+
+                Countly.Instance.Upload().Wait();
+                Assert.Single(server.Requests.Where(r => (r.Path + r.Body).Contains("slow=1")));
+                Assert.Empty(Countly.Instance.Sessions);
+                Assert.Equal(pauses, Countly.Instance.requestBackoff.IsPaused());
+                Assert.Equal(pauses ? 1 : 0, Countly.Instance.moduleHealthCheck.Snapshot().bom);
             }
         }
 
