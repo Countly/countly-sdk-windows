@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Linq;
-using System.Threading.Tasks;
 using System.Web;
 using CountlySDK;
 using CountlySDK.CountlyCommon.Entities;
@@ -527,9 +526,10 @@ namespace TestProject_common
                 Countly.Instance.Init(MockServerConfig(server, false)).Wait();
                 Countly.Instance.SessionBegin().Wait();
 
-                Task change = Countly.Instance.ChangeDeviceId("new-device-id", false);
-                Task begin = Countly.Instance.SessionBegin();
-                Task.WaitAll(change, begin);
+                var change = Countly.Instance.ChangeDeviceId("new-device-id", false);
+                var begin = Countly.Instance.SessionBegin();
+                change.Wait();
+                begin.Wait();
 
                 Assert.Equal(new List<string> { "begin", "end", "begin" }, SessionCalls(server));
                 Assert.Equal(new List<string> { TestHelper.DEVICE_ID, TestHelper.DEVICE_ID, "new-device-id" },
@@ -548,9 +548,10 @@ namespace TestProject_common
                 Countly.Instance.Init(cc).Wait();
                 Countly.Instance.SessionBegin().Wait();
 
-                Task change = Countly.Instance.ChangeAppKey("NEW_APP_KEY");
-                Task begin = Countly.Instance.SessionBegin();
-                Task.WaitAll(change, begin);
+                var change = Countly.Instance.ChangeAppKey("NEW_APP_KEY");
+                var begin = Countly.Instance.SessionBegin();
+                change.Wait();
+                begin.Wait();
 
                 Assert.Equal(new List<string> { "begin", "end", "begin" }, SessionCalls(server));
                 Assert.Equal(new List<string> { cc.appKey, cc.appKey, "NEW_APP_KEY" },
@@ -623,7 +624,7 @@ namespace TestProject_common
                 Countly.Instance.Init(MockServerConfig(server, true, ConsentFeatures.Sessions)).Wait();
                 Countly.Instance.SessionBegin().Wait();
 
-                Task removal = Countly.Instance.SetConsent(new Dictionary<ConsentFeatures, bool> { { ConsentFeatures.Sessions, false } });
+                var removal = Countly.Instance.SetConsent(new Dictionary<ConsentFeatures, bool> { { ConsentFeatures.Sessions, false } });
                 Assert.Contains(Countly.Instance.StoredRequests.ToArray(), r => r.Request.Contains("end_session=1"));
                 Countly.Instance.SessionUpdate(7).Wait();
                 removal.Wait();
@@ -643,9 +644,10 @@ namespace TestProject_common
                 Countly.Instance.Init(MockServerConfig(server, true)).Wait();
                 Countly.Instance.SessionBegin().Wait();
 
-                Task given = Countly.Instance.SetConsent(new Dictionary<ConsentFeatures, bool> { { ConsentFeatures.Sessions, true } });
-                Task removed = Countly.Instance.SetConsent(new Dictionary<ConsentFeatures, bool> { { ConsentFeatures.Sessions, false } });
-                Task.WaitAll(given, removed);
+                var given = Countly.Instance.SetConsent(new Dictionary<ConsentFeatures, bool> { { ConsentFeatures.Sessions, true } });
+                var removed = Countly.Instance.SetConsent(new Dictionary<ConsentFeatures, bool> { { ConsentFeatures.Sessions, false } });
+                given.Wait();
+                removed.Wait();
 
                 Assert.False(Countly.Instance.IsConsentGiven(ConsentFeatures.Sessions));
                 Assert.Empty(SessionCalls(server));
@@ -694,9 +696,10 @@ namespace TestProject_common
                 Countly.Instance.SessionBegin().Wait();
                 Countly.Instance.RecordView("first").Wait();
 
-                Task end = Countly.Instance.SessionEnd();
-                Task next = Countly.Instance.RecordView("second");
-                Task.WaitAll(end, next);
+                var end = Countly.Instance.SessionEnd();
+                var next = Countly.Instance.RecordView("second");
+                end.Wait();
+                next.Wait();
                 Countly.Instance.RecordView("third").Wait();
 
                 DateTime deadline = DateTime.UtcNow.AddSeconds(10);
