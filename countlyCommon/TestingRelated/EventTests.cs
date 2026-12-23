@@ -1,7 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 using CountlySDK;
 using CountlySDK.Entities;
+using Newtonsoft.Json;
 using Xunit;
 using static CountlySDK.CountlyCommon.CountlyBase;
 
@@ -73,6 +76,72 @@ namespace TestProject_common
             CountlyEvent countlyEvent = Countly.Instance.Events[0];
             validateEventData(countlyEvent, "test", 1, 23, 5, segm);
             Countly.Instance.SessionEnd().Wait();
+        }
+
+        [Fact]
+        /// <summary>
+        /// An emoji counts as two characters, so a length limit can fall inside one. The emoji is left out then, because half of it can not be sent.
+        /// One that just fits is kept.
+        /// </summary>
+        public async Task RecordEvent_LimitInsideAnEmoji_LeavesItOut()
+        {
+            CountlyEvent chat = await SendWithNextEvent(cc => {
+                cc.MaxKeyLength = 5;
+                cc.MaxValueSize = 5;
+            }, "chat😀s", TestHelper.Segm("mood😀s", "good😀!", "text", "abc😀def"));
+
+            Assert.Equal("chat", chat.Key);
+            Assert.Equal(new[] { "mood=good", "text=abc😀" }, chat.Segmentation.segmentation.Select(item => item.Key + "=" + item.Value));
+        }
+
+        [Fact]
+        /// <summary>
+        /// A text can hold half of an emoji already, for example when the app cut it itself. That half is replaced.
+        /// </summary>
+        public async Task RecordEvent_HalfAnEmoji_IsReplaced()
+        {
+            CountlyEvent chat = await SendWithNextEvent(null, "chat", TestHelper.Segm("text", "cut\uD83D"));
+
+            Assert.Equal("cut\uFFFD", chat.Segmentation.segmentation[0].Value);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("x")]
+        /// <summary>
+        /// .NET Framework escapes only texts of less than 65,520 characters, so a longer one is escaped in parts. The start moves the ends of the
+        /// parts by one character, so that they are inside an emoji once.
+        /// </summary>
+        public async Task RecordEvent_LongText_IsSent(string start)
+        {
+            string text = start + new string('x', 29800) + string.Concat(Enumerable.Repeat("😀", 200)) + new string('x', 40000);
+
+            CountlyEvent chat = await SendWithNextEvent(cc => cc.MaxValueSize = 100000, "chat", TestHelper.Segm("text", text));
+
+            Assert.Equal(text, chat.Segmentation.segmentation[0].Value);
+        }
+
+        /// <summary>
+        /// Records an event and a next one, which the first one may not hold back, and returns the first one as the server got it
+        /// </summary>
+        private static async Task<CountlyEvent> SendWithNextEvent(Action<CountlyConfig> configure, string key, Segmentation segmentation)
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                CountlyConfig cc = TestHelper.GetConfig();
+                cc.serverUrl = server.Url;
+                configure?.Invoke(cc);
+                Countly.Instance.deferUpload = false;
+                await Countly.Instance.Init(cc);
+
+                Assert.True(await Countly.RecordEvent(key, 1, segmentation));
+                Assert.True(await Countly.RecordEvent("next"));
+
+                List<CountlyEvent> events = server.Requests.Where(request => request.Params.ContainsKey("events"))
+                    .SelectMany(request => JsonConvert.DeserializeObject<List<CountlyEvent>>(request.Params["events"])).ToList();
+                Assert.Equal(2, events.Count);
+                Assert.Equal("next", events[1].Key);
+                return events[0];
+            }
         }
 
         [Fact]

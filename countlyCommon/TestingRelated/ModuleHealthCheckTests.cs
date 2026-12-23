@@ -77,6 +77,15 @@ namespace TestProject_common
         }
 
         [Fact]
+        /// <summary>An emoji counts as two characters, so the limit can fall inside one. The emoji is left out then, because half of it can not be sent.</summary>
+        public void FailedRequest_LimitInsideAnEmoji_LeavesItOut()
+        {
+            ModuleHealthCheck m = new ModuleHealthCheck(null, () => TestHelper.SERVER_URL, false, TestHelper.APP_VERSION);
+            m.LogFailedNetworkRequest(500, new string('x', 999) + "😀");
+            Assert.Equal(new string('x', 999), m.LastErrorMessage);
+        }
+
+        [Fact]
         /// <summary>SaveState then reload restores all counters.</summary>
         public void SaveAndLoad_RoundTrip()
         {
