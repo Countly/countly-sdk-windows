@@ -2186,9 +2186,6 @@ namespace CountlySDK.CountlyCommon
             if (!sessionRunning) {
                 //the running view still ends here, otherwise only the next view would report its duration
                 reportViewDuration();
-                //reportViewDuration forgets the view only after its upload, so a second call would end it again
-                lastView = null;
-                lastViewStart = 0;
                 if (IsConsentGiven(ConsentFeatures.Sessions) && userChangesInProgress == 0) {
                     UtilityHelper.CountlyLogging("[CountlyBase] SessionEnd, no session is running, ignoring", LogLevel.WARNING);
                     ModuleHealthCheck.Track("w760", "sessions");
@@ -2208,10 +2205,6 @@ namespace CountlySDK.CountlyCommon
         private async Task QueueDataOfCurrentUser()
         {
             reportViewDuration();
-            // reportViewDuration forgets the view only after its upload, and the session end would end the view again
-            lastView = null;
-            lastViewStart = 0;
-
             await MoveToRequestQueue(recordedEvent => eventsInFlight == null || !eventsInFlight.Contains(recordedEvent), exception => exception != exceptionInFlight, AppKey);
             UserDetails.Save();
             if (!Configuration.autoSendUserDetails && UserDetails.isChanged && IsConsentGiven(ConsentFeatures.Users)) {
@@ -2901,8 +2894,15 @@ namespace CountlySDK.CountlyCommon
         /// </summary>
         private async void reportViewDuration()
         {
-            if (lastView != null && lastViewStart <= 0) {
-                UtilityHelper.CountlyLogging("[CountlyBase] Last view start value is not normal: [" + lastViewStart + "]");
+            string endedView = lastView;
+            string endedViewAsGiven = lastViewAsGiven;
+            long endedViewStart = lastViewStart;
+            //forgotten before the upload: while it runs, the next view can start and another call can end the view again
+            lastView = null;
+            lastViewStart = 0;
+
+            if (endedView != null && endedViewStart <= 0) {
+                UtilityHelper.CountlyLogging("[CountlyBase] Last view start value is not normal: [" + endedViewStart + "]");
             }
 
             if (moduleServerConfig != null && !moduleServerConfig.GetViewTrackingEnabled()) {
@@ -2916,19 +2916,16 @@ namespace CountlySDK.CountlyCommon
             }
 
             //only record view if the view name is not null and if it has a reasonable duration
-            //if the lastViewStart is equal to 0, the duration would be set to the current timestamp
+            //if the start is equal to 0, the duration would be set to the current timestamp
             //and therefore will be ignored
-            if (lastView != null && lastViewStart > 0) {
-                long timestampSeconds = (timeHelper.GetUniqueUnixTime() - lastViewStart) / 1000;
+            if (endedView != null && endedViewStart > 0) {
+                long timestampSeconds = (timeHelper.GetUniqueUnixTime() - endedViewStart) / 1000;
                 Segmentation segm = new Segmentation();
-                segm.Add("name", lastView);
+                segm.Add("name", endedView);
                 segm.Add("dur", "" + timestampSeconds);
                 segm.Add("segment", "Windows");
 
-                await RecordEventWithTrigger(VIEW_EVENT_KEY, 1, null, null, segm, ContentTrigger.View(lastViewAsGiven ?? lastView, true));
-
-                lastView = null;
-                lastViewStart = 0;
+                await RecordEventWithTrigger(VIEW_EVENT_KEY, 1, null, null, segm, ContentTrigger.View(endedViewAsGiven ?? endedView, true));
             }
         }
 

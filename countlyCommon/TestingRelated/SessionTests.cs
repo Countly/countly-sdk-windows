@@ -671,6 +671,42 @@ namespace TestProject_common
             }
         }
 
+        /// <summary>
+        /// The names of the views the server got an end event for, in order
+        /// </summary>
+        private static List<string> EndedViews(MockHttpServer server)
+        {
+            return server.Requests.Where(r => r.Params.ContainsKey("events"))
+                .SelectMany(r => JArray.Parse(r.Params["events"]))
+                .Select(e => e["segmentation"])
+                .Where(s => s?["dur"] != null)
+                .Select(s => s["name"].ToString()).ToList();
+        }
+
+        [Fact]
+        /// <summary>
+        /// A view that starts while the session end is still being sent keeps its own end, and the view before it ends once.
+        /// </summary>
+        public void ViewStartedDuringSessionEnd_EveryViewEndsOnce()
+        {
+            using (MockHttpServer server = SlowServer("events=", 100)) {
+                Countly.Instance.Init(MockServerConfig(server, false)).Wait();
+                Countly.Instance.SessionBegin().Wait();
+                Countly.Instance.RecordView("first").Wait();
+
+                Task end = Countly.Instance.SessionEnd();
+                Task next = Countly.Instance.RecordView("second");
+                Task.WaitAll(end, next);
+                Countly.Instance.RecordView("third").Wait();
+
+                DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+                while (Countly.Instance.Events.Count > 0 && DateTime.UtcNow < deadline) {
+                    System.Threading.Thread.Sleep(20);
+                }
+                Assert.Equal(new List<string> { "first", "second" }, EndedViews(server));
+            }
+        }
+
         [Fact]
         /// <summary>
         /// A session-timer tick that lands after Halt must not throw: Halt nulls the modules while
