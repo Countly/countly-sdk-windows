@@ -675,7 +675,43 @@
             <summary>
             Upload sessions, events &amp; exception queues
             </summary>
-            <returns>True if success</returns>
+            <returns>True if success, false when an upload failed or data waits for the end of a pause after a slow answer</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.MergeRequestWaits">
+            <summary>
+            Tells whether a device ID change with merge is not sent yet; called with sync held. Until it is, only stored
+            requests are sent: with anything else under the new device ID the server would create the new user first, and the
+            merge would then join two users instead of moving one.
+            </summary>
+            <returns>true while a merge request is in the queue</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.IsHeldBack(System.String,System.Int32)">
+            <summary>
+            Tells whether something waits that may not be sent now, because the request queue is paused after a slow answer;
+            called with sync held
+            </summary>
+            <param name="caller">name of the upload method, for the log line</param>
+            <param name="waiting">how much waits for the upload method, 0 when it has nothing to send</param>
+            <returns>true while the pause holds it back</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.StartBackoffIfSlow(CountlySDK.CountlyCommon.Server.Responses.RequestResult,System.String)">
+            <summary>
+            Pauses the request queue after a request with recorded data succeeded, when its answer was slow, few requests
+            are left in the queue and the request is recent. A request answered in time ends the current series of
+            backoffs. Called with sync held, so no other upload sends before the pause starts.
+            </summary>
+            <param name="answer">the answer of the request</param>
+            <param name="storedRequest">the text of the request when it came from storage, so it can be old. Null when it was built right before it was sent</param>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.EndBackoff">
+            <summary>
+            Ends a running pause of the request queue, because its reason is gone, and sends the queue
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.OnBackoffEnded">
+            <summary>
+            Sends the queue again once a pause of the request queue has ended by itself
+            </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.UploadSessions">
             <summary>
@@ -801,6 +837,19 @@
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.IsReservedEventKey(System.String)">
             <summary>SDK-internal events ("[CLY]_" prefixed) are not custom events, so the 'cet' gate must not block them.</summary>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.GetWaitingRequestCount">
+            <summary>
+            Counts the requests it takes to send everything that waits: stored requests, sessions, crash reports, events in
+            requests of 15, and changed user details
+            </summary>
+            <returns>number of requests</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.GetRemainingRequestCount">
+            <summary>
+            Counts the requests that are left after the one that is sent now, for its "rr" parameter
+            </summary>
+            <returns>number of requests</returns>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.UploadEvents">
             <summary>
             Uploads event queue to Countly server
@@ -869,6 +918,20 @@
             Uploads user details
             </summary>
             <returns>true if details are successfully uploaded, false otherwise</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.TakeChangedUserDetails">
+            <summary>
+            Takes the changed user details for the request that is built next. A change after this call is not part of that
+            request, so it marks them as changed again and is sent with a later one.
+            </summary>
+            <returns>the user details, null when they have no change to send</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.EndUserDetailsSend(System.Boolean)">
+            <summary>
+            Ends the send of the user details that 'TakeChangedUserDetails' took, if any. When it failed they count as changed
+            again, so that a later request sends them.
+            </summary>
+            <param name="sent">whether the request with the user details succeeded</param>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.ReportFailedQueuedRequest(CountlySDK.CountlyCommon.Server.Responses.RequestResult)">
             <summary>
@@ -1062,7 +1125,9 @@
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.AttemptToSendStoredRequests">
             <summary>
             Starts sending the stored requests, events and crash reports right away, without waiting for the next session
-            update. Nothing is sent while the SDK behavior settings turn networking off.
+            update. Nothing is sent while the SDK behavior settings turn networking off, or during a pause after a slow
+            server answer. In backend mode a pause ends and none starts until the queue is sent: the queue is only in memory,
+            so an app calls this before it ends.
             </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.CanRun(System.String,System.Boolean)">
@@ -1097,14 +1162,32 @@
             <param name="appKey">app key to set</param>
             <returns>the request with the app key</returns>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.KeepOwnerInFlight">
+            <summary>
+            Keeps the app key and the device ID of the events or the crash report that are being sent. Called right before
+            one of the two changes, so that they are not sent with the new one when this send fails.
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.EndSend">
+            <summary>
+            Marks that the events or the crash report are not being sent any more
+            </summary>
+            <returns>what 'KeepOwnerInFlight' kept meanwhile, null when neither the app key nor the device ID changed</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.QueueRecordedData">
+            <summary>
+            Ends the running view and moves the events, crash reports and user details that are not being sent into the
+            request queue, so that they keep the app key and the device ID they were recorded with
+            </summary>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.MoveToRequestQueue(System.Func{CountlySDK.Entities.CountlyEvent,System.Boolean},System.Func{CountlySDK.Entities.ExceptionEvent,System.Boolean},System.String)">
             <summary>
-            Moves the queued events and crash reports that the conditions select into the request queue, as requests with
-            the given app key, so that they go to that app whatever the app key is when they are sent
+            Moves the queued events and crash reports that the conditions select into the request queue, so that they keep
+            their app key and device ID whatever these are when they are sent
             </summary>
             <param name="takeEvent">selects the events to move</param>
             <param name="takeException">selects the crash reports to move</param>
-            <param name="appKey">app key of the requests</param>
+            <param name="owner">request without data that has their app key and device ID, null for the current ones</param>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.SendCatchUpRequests">
             <summary>
@@ -1339,7 +1422,8 @@
         <member name="M:CountlySDK.CountlyCommon.Entities.CountlyConfigBase.SetMaxRequestQueueSize(System.Int32)">
             <summary>
             Sets maximum size of the request queue, default value is 1000
-            This will currently works for only backend mode
+            The queue is cut to this size only in backend mode. In both modes, a slow server answer pauses sending only while
+            the queue is not fuller than a share of this size
             </summary>
             <param name="requestQueueMaxSize">new request queue size</param> 
             <returns>Config for the call chaining</returns>
@@ -1842,6 +1926,16 @@
             <param name="compressedBody">the gzip-compressed body to send instead of requestData, or null</param>
             <returns></returns>
         </member>
+        <member name="F:CountlySDK.CountlyCommon.Server.Responses.RequestResult.serverUrl">
+            <summary>
+            The server URL the request was sent to
+            </summary>
+        </member>
+        <member name="F:CountlySDK.CountlyCommon.Server.Responses.RequestResult.answerMs">
+            <summary>
+            Milliseconds from sending the request until its whole answer arrived, on the clock of the backoff
+            </summary>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.Server.Responses.RequestResult.IsJsonAnswer">
             <summary>
             Whether the server answered with a 2xx status and a JSON object or array, the rule the
@@ -2143,6 +2237,17 @@
             <param name="code">log code</param>
             <returns>the count, 0 when not counted</returns>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.ModuleHealthCheck.LogBackoff">
+            <summary>
+            Counts a backoff of the request queue and lengthens the current series of backoffs, keeping the longest
+            series. Counts the "w320" log code, and "w321" when the backoff follows another one.
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.ModuleHealthCheck.LogAnsweredInTime">
+            <summary>
+            Ends the current series of backoffs, when a queued request was answered in time
+            </summary>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.ModuleHealthCheck.LogFailedNetworkRequest(System.Int32,System.String)">
             <summary>
             Keeps the status code and the answer of the last queued request the server answered with a failure.
@@ -2289,6 +2394,21 @@
             <param name="keys">The keys to exit; null or empty exits all tests.</param>
             <returns>A task that represents the asynchronous exit operation.</returns>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.ModuleServerConfig.GetBackoffEnabled">
+            <summary>Whether a slow answer may pause the request queue ("bom").</summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.ModuleServerConfig.GetBackoffAcceptedTimeoutSeconds">
+            <summary>The answer time in seconds from which a queued request counts as slow ("bom_at").</summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.ModuleServerConfig.GetBackoffQueuePercentage">
+            <summary>The share of the maximum request queue size up to which a slow answer pauses the queue ("bom_rqp").</summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.ModuleServerConfig.GetBackoffRequestAgeHours">
+            <summary>The age in hours up to which a slowly answered request pauses the queue ("bom_ra").</summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.ModuleServerConfig.GetBackoffDurationSeconds">
+            <summary>How many seconds the request queue is paused ("bom_d").</summary>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.ModuleServerConfig.GetContentTriggers">
             <summary>The content triggers the server sent, null when it sent none or an invalid value, or when they are turned off.</summary>
         </member>
@@ -2329,6 +2449,10 @@
         <member name="M:CountlySDK.CountlyCommon.ModuleServerConfig.ValidateEnvelope(Newtonsoft.Json.Linq.JObject)">
             <summary>Envelope is valid iff it has v, t, and a non-empty c object.</summary>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.ModuleServerConfig.WholeNumber(Newtonsoft.Json.Linq.JToken)">
+            <summary>Reads a whole number setting, which the SDK keeps as an int.</summary>
+            <returns>the number, null when the value is no whole number or does not fit an int</returns>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.ModuleServerConfig.Sanitize(Newtonsoft.Json.Linq.JObject)">
             <summary>Keeps only known keys with valid types/ranges; drops (and logs) the rest.</summary>
         </member>
@@ -2359,6 +2483,58 @@
             When a fetch carries filters of one type, the stored filters of the opposite type are
             removed so a server-side switch between blacklists and whitelists fully replaces the old set.
             </summary>
+        </member>
+        <member name="T:CountlySDK.CountlyCommon.RequestBackoff">
+            <summary>
+            The pause of the request queue after a slow server answer. It is kept in memory only, and ends by itself
+            once its duration has passed.
+            </summary>
+        </member>
+        <member name="F:CountlySDK.CountlyCommon.RequestBackoff.SystemClockMs">
+            <summary>
+            Milliseconds of a clock that only moves forward, unaffected by changes of the device time
+            </summary>
+        </member>
+        <member name="F:CountlySDK.CountlyCommon.RequestBackoff.clockMs">
+            <summary>
+            The clock the pause and the answer times are measured with, in milliseconds
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.RequestBackoff.NowMs">
+            <summary>
+            The current time of the backoff clock
+            </summary>
+            <returns>milliseconds</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.RequestBackoff.IsPaused">
+            <summary>
+            Tells whether the request queue is paused now, and ends a pause whose duration has passed
+            </summary>
+            <returns>true while the queue may not be sent</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.RequestBackoff.Start(System.Int32,System.Action)">
+            <summary>
+            Pauses the request queue for the given duration, after which it is sent again by itself
+            </summary>
+            <param name="durationSeconds">length of the pause, at least 1 second; a longer one than MaxPauseMs is cut to it</param>
+            <param name="resume">sends the queue again once the pause has ended by itself</param>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.RequestBackoff.Stop">
+            <summary>
+            Ends a pause without sending anything, when the SDK is halted
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.RequestBackoff.EndPause">
+            <summary>
+            Ends the pause and stops its timer; called with backoffLock held
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.RequestBackoff.OnPauseElapsed(System.Object,System.Action)">
+            <summary>
+            Ends the pause once its duration has passed and sends the queue again
+            </summary>
+            <param name="pause">the pause the timer was started for</param>
+            <param name="resume">sends the queue again</param>
         </member>
         <member name="T:CountlySDK.Segmentation">
             <summary>
