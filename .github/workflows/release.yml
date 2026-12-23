@@ -252,9 +252,9 @@ jobs:
       TAG: ${{ needs.plan.outputs.tag }}
       RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.plan.outputs.tag }}
     steps:
-      - name: Read the release notes
+      # Needed even when the changelog has the notes: it stops the announcement of a release that was deleted.
+      - name: Read the release
         id: release
-        if: needs.plan.outputs.slack_notes == ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
