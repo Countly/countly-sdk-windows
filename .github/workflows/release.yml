@@ -286,4 +286,5 @@ jobs:
           description: |
             Release URL: ${{ env.RELEASE_URL }}
             Click [here](${{ needs.plan.outputs.changelog_url }}) to view the change log.
-            `${{ needs.plan.outputs.notes || steps.release.outputs.body }}`
+
+            ${{ needs.plan.outputs.notes || steps.release.outputs.body }}
