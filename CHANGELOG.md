@@ -7,6 +7,7 @@
 * Mitigated an issue where, on .NET Framework, data of 65,520 characters or more could not be sent. Recording such an event or crash threw an exception, such user details were dropped, and in backend mode the app crashed.
 * Mitigated an issue where an "&" or a "+" in a value damaged the request. With an "&" in a user detail, such as a picture URL with two parameters, all user details of that request were lost, and a "+" arrived as a space.
 * Mitigated an issue where events, crash reports and user details that waited to be sent were credited to the new user after a device ID change without merge. With "DisableAutoSendUserDetails", such a change now also empties the user details, which would be sent again for the new user.
+* Mitigated an issue where, with "DisableAutoSendUserDetails", user details saved while a request was being sent were not sent until the next change.
 
 ## 26.12.0
 * Added content triggers. While the content zone is entered, an event, view, session, user property, recorded exception or consent change that starts a journey or campaign with content now requests that content immediately. Turn them off with "DisableAutoContentTriggers()" on the config.

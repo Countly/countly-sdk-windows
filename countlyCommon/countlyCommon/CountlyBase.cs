@@ -120,6 +120,7 @@ namespace CountlySDK.CountlyCommon
         // Events and crash report of the uploads that are on their way; packing the queues into requests leaves them out
         private List<CountlyEvent> eventsInFlight = null;
         private ExceptionEvent exceptionInFlight = null;
+        private bool userDetailsInFlight = false;
         // a request without data, with the app key and the device ID of what is being sent; set when one of them changes meanwhile
         private string ownerInFlight = null;
 
@@ -549,16 +550,15 @@ namespace CountlySDK.CountlyCommon
             }
 
             if (sessionEvent != null) {
+                int remainingRequests = GetRemainingRequestCount();
+                CountlyUserDetails sentDetails = TakeChangedUserDetails();
                 long sendStartMs = requestBackoff.NowMs();
-                RequestResult requestResult = await Api.Instance.SendSession(ServerUrl, GetRemainingRequestCount(), sessionEvent, (UserDetails.isChanged) ? UserDetails : null);
+                RequestResult requestResult = await Api.Instance.SendSession(ServerUrl, remainingRequests, sessionEvent, sentDetails);
                 long answerMs = requestBackoff.NowMs() - sendStartMs;
 
                 if (requestResult != null && requestResult.IsSuccess()) {
                     //if it's a successful or bad request, remove it from the queue
-                    lock (sync) {
-                        UserDetails.isChanged = false;
-                    }
-
+                    EndUserDetailsSend(true);
                     if (!Configuration.backendMode) {
                         SaveUserDetails();
                     }
@@ -591,6 +591,7 @@ namespace CountlySDK.CountlyCommon
                         return true;
                     }
                 } else {
+                    EndUserDetailsSend(false);
                     ReportFailedQueuedRequest(requestResult);
                     uploadInProgress = false;
                     return false;
@@ -990,15 +991,17 @@ namespace CountlySDK.CountlyCommon
                 }
 
                 TimeInstant timeInstant = timeHelper.GetUniqueInstant();
+                int remainingRequests = GetRemainingRequestCount();
+                CountlyUserDetails sentDetails = TakeChangedUserDetails();
                 long sendStartMs = requestBackoff.NowMs();
-                RequestResult requestResult = await Api.Instance.SendEvents(ServerUrl, requestHelper, GetRemainingRequestCount(), eventsToSend, (UserDetails.isChanged) ? UserDetails : null);
+                RequestResult requestResult = await Api.Instance.SendEvents(ServerUrl, requestHelper, remainingRequests, eventsToSend, sentDetails);
                 long answerMs = requestBackoff.NowMs() - sendStartMs;
 
                 if (requestResult != null && requestResult.IsSuccess()) {
                     //if it's a successful or bad request, remove it from the queue
                     int eventsCountToUploadAgain = 0;
 
-                    UserDetails.isChanged = false;
+                    EndUserDetailsSend(true);
 
                     if (!Configuration.backendMode) {
                         SaveUserDetails();
@@ -1032,6 +1035,7 @@ namespace CountlySDK.CountlyCommon
                     }
                 } else {
                     string oldOwner = EndSend();
+                    EndUserDetailsSend(false);
                     ReportFailedQueuedRequest(requestResult);
                     uploadInProgress = false;
                     if (oldOwner != null) {
@@ -1279,6 +1283,8 @@ namespace CountlySDK.CountlyCommon
             if (!IsServerURLCorrect(ServerUrl)) { return false; }
             if (!IsConsentGiven(ConsentFeatures.Users)) { return true; }
 
+            int remainingRequests;
+            CountlyUserDetails sentDetails;
             lock (sync) {
                 //upload only when needed
                 if (!UserDetails.isChanged) {
@@ -1291,16 +1297,19 @@ namespace CountlySDK.CountlyCommon
                 }
 
                 uploadInProgress = true;
+                remainingRequests = GetRemainingRequestCount();
+                sentDetails = TakeChangedUserDetails();
             }
 
             TimeInstant timeInstant = timeHelper.GetUniqueInstant();
             long sendStartMs = requestBackoff.NowMs();
-            RequestResult requestResult = await Api.Instance.SendUserDetails(ServerUrl, requestHelper, GetRemainingRequestCount(), UserDetails);
+            RequestResult requestResult = await Api.Instance.SendUserDetails(ServerUrl, requestHelper, remainingRequests, sentDetails);
             long answerMs = requestBackoff.NowMs() - sendStartMs;
             bool sent = requestResult != null && requestResult.IsSuccess();
 
             lock (sync) {
                 uploadInProgress = false;
+                EndUserDetailsSend(sent);
                 if (sent) {
                     StartBackoffIfSlow(answerMs);
                 }
@@ -1308,8 +1317,6 @@ namespace CountlySDK.CountlyCommon
 
             if (sent) {
                 //if it's a successful or bad request, remove it from the queue              
-                UserDetails.isChanged = false;
-
                 if (!Configuration.backendMode) {
                     SaveUserDetails();
 
@@ -1320,6 +1327,34 @@ namespace CountlySDK.CountlyCommon
                 ReportFailedQueuedRequest(requestResult);
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Takes the changed user details for the request that is built next. A change after this call is not part of that
+        /// request, so it marks them as changed again and is sent with a later one.
+        /// </summary>
+        /// <returns>the user details, null when they have no change to send</returns>
+        private CountlyUserDetails TakeChangedUserDetails()
+        {
+            userDetailsInFlight = UserDetails.isChanged;
+            if (!userDetailsInFlight) {
+                return null;
+            }
+            UserDetails.isChanged = false;
+            return UserDetails;
+        }
+
+        /// <summary>
+        /// Ends the send of the user details that 'TakeChangedUserDetails' took, if any. When it failed they count as changed
+        /// again, so that a later request sends them.
+        /// </summary>
+        /// <param name="sent">whether the request with the user details succeeded</param>
+        private void EndUserDetailsSend(bool sent)
+        {
+            if (userDetailsInFlight && !sent) {
+                UserDetails.isChanged = true;
+            }
+            userDetailsInFlight = false;
         }
 
         /// <summary>
@@ -1557,6 +1592,7 @@ namespace CountlySDK.CountlyCommon
                 AppVersion = null;
                 uploadInProgress = false;
                 ownerInFlight = null;
+                userDetailsInFlight = false;
 
                 //clear session things
                 startTime = new DateTime();
@@ -2558,7 +2594,9 @@ namespace CountlySDK.CountlyCommon
 
             await MoveToRequestQueue(recordedEvent => eventsInFlight == null || !eventsInFlight.Contains(recordedEvent), exception => exception != exceptionInFlight);
             UserDetails.Save();
-            if (!Configuration.autoSendUserDetails && UserDetails.isChanged && IsConsentGiven(ConsentFeatures.Users)) {
+            if (!Configuration.autoSendUserDetails && (UserDetails.isChanged || userDetailsInFlight) && IsConsentGiven(ConsentFeatures.Users)) {
+                // details that are being sent are queued too: when their send fails, they must not be sent for a new user
+                userDetailsInFlight = false;
                 UserDetails.isChanged = false;
                 SaveUserDetails();
                 await AddUserDetailsRequest(RequestHelper.Json(UserDetails));

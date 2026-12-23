@@ -1137,5 +1137,92 @@ namespace TestProject_common
                 Assert.Empty(Countly.Instance.StoredRequests);
             }
         }
+
+        [Theory]
+        [InlineData("event")]
+        [InlineData("user details")]
+        /// <summary>
+        /// User details saved while a request with the earlier ones is on its way are sent after it, and only once.
+        /// </summary>
+        public void UserDetails_SavedDuringASend_AreSentAfterIt(string kind)
+        {
+            bool saved = false;
+            Func<string, string> saveDuringFirst = body => {
+                if (body.Contains("first_name") && !saved) {
+                    saved = true;
+                    Countly.UserDetails.Username = "second_name";
+                    Countly.UserDetails.Save();
+                }
+                return null;
+            };
+            using (MockHttpServer server = new MockHttpServer(saveDuringFirst)) {
+                InitForBackoff(server, "{\"c\":{}}", autoSendUserDetails: false);
+                Countly.Instance.deferUpload = true;
+                Countly.UserDetails.Name = "first_name";
+                Countly.UserDetails.Save();
+                if (kind == "event") {
+                    Countly.RecordEvent("with_details").Wait();
+                }
+                Countly.Instance.deferUpload = false;
+
+                Countly.Instance.Upload().Wait();
+                WaitUpTo15Seconds(() => server.Requests.Any(r => r.Body.Contains("second_name")));
+
+                Assert.Equal(kind == "event", server.Requests.First(r => r.Body.Contains("first_name")).Params.ContainsKey("events"));
+                Assert.Single(server.Requests.Where(r => r.Body.Contains("second_name")));
+                Assert.False(Countly.UserDetails.isChanged);
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// User details that are being sent while the device ID changes without merge stay with the old user when their send
+        /// fails.
+        /// </summary>
+        public void UserDetails_BeingSentDuringADeviceIdChange_StayWithTheOldUser()
+        {
+            int attempts = 0;
+            using (ManualResetEvent release = new ManualResetEvent(false))
+            using (MockHttpServer server = new MockHttpServer(body => {
+                if (body.Contains("held_name") && Interlocked.Increment(ref attempts) == 1) {
+                    release.WaitOne(10000);
+                }
+                return null;
+            }, body => body.Contains("held_name") && attempts == 1 ? 503 : 200)) {
+                InitForBackoff(server, "{\"c\":{}}", autoSendUserDetails: false);
+                Countly.UserDetails.Name = "held_name";
+                Countly.UserDetails.Save();
+                WaitUpTo15Seconds(() => attempts == 1);
+
+                Countly.Instance.ChangeDeviceId("new_user").Wait();
+                release.Set();
+                WaitUpTo15Seconds(() => !Countly.Instance.uploadInProgress);
+                Countly.Instance.Upload().Wait();
+
+                List<MockHttpServer.RequestInfo> sent = server.Requests.Where(r => r.Body.Contains("held_name")).ToList();
+                Assert.Equal(2, sent.Count);
+                Assert.All(sent, r => Assert.Equal(TestHelper.DEVICE_ID, r.Params["device_id"]));
+                Assert.False(Countly.UserDetails.isChanged);
+            }
+        }
+
+        [Fact]
+        /// <summary>User details of a request that failed are sent again with the next one.</summary>
+        public void UserDetails_OfAFailedRequest_AreSentAgain()
+        {
+            bool down = true;
+            using (MockHttpServer server = new MockHttpServer(null, _ => down ? 503 : 200)) {
+                InitForBackoff(server, "{\"c\":{}}", autoSendUserDetails: false);
+                Countly.UserDetails.Name = "sent_twice";
+                Countly.UserDetails.Save();
+                WaitUpTo15Seconds(() => server.Requests.Any(r => r.Body.Contains("sent_twice")) && !Countly.Instance.uploadInProgress);
+                Assert.True(Countly.UserDetails.isChanged);
+
+                down = false;
+                Countly.Instance.Upload().Wait();
+                Assert.Equal(2, server.Requests.Count(r => r.Body.Contains("sent_twice")));
+                Assert.False(Countly.UserDetails.isChanged);
+            }
+        }
     }
 }

@@ -315,7 +315,8 @@ namespace TestProject_common
                 Countly.Instance.Exceptions.Count > 0 ||
                 Countly.Instance.Sessions.Count > 0 ||
                 Countly.Instance.StoredRequests.Count > 0 ||
-                Countly.UserDetails.isChanged) {
+                Countly.UserDetails.isChanged ||
+                Countly.Instance.uploadInProgress) {
                 Assert.True(DateTime.UtcNow < deadline, "The SDK could not upload its queued data to " + ServerInfo.serverURL + " within 30 seconds.");
                 Thread.Sleep(100);
                 if (!Countly.Instance.uploadInProgress) {

@@ -715,10 +715,10 @@ namespace TestProject_common
 
             Countly.UserDetails.Increment("visits");
             Countly.UserDetails.Save();
-            WaitUntil(() => !Countly.UserDetails.isChanged && Countly.Instance.StoredRequests.Count == 0);
+            WaitUntil(() => !Countly.UserDetails.isChanged && Countly.Instance.StoredRequests.Count == 0 && !Countly.Instance.uploadInProgress);
             Countly.UserDetails.Name = "John";
             Countly.UserDetails.Save();
-            WaitUntil(() => !Countly.UserDetails.isChanged && Countly.Instance.StoredRequests.Count == 0);
+            WaitUntil(() => !Countly.UserDetails.isChanged && Countly.Instance.StoredRequests.Count == 0 && !Countly.Instance.uploadInProgress);
 
             List<MockHttpServer.RequestInfo> requests = UserDetailsRequests(server);
             List<MockHttpServer.RequestInfo> modifierRequests = requests.Where(r => r.Params["user_details"].Contains("$inc")).ToList();
