@@ -7,9 +7,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from release import SLACK_NOTES_LIMIT
+from sources import clip_notes
 from tests.support import make_assembly, make_package, write_core, write_ui
 
 RELEASE_DIR = Path(__file__).resolve().parents[1]
+CHANGELOG_URL = "https://github.com/Countly/countly-sdk-windows/blob/{tag}/{changelog}"
 
 
 def run_cli(script, *args, output=""):
@@ -29,8 +32,31 @@ class ReleaseCliTest(unittest.TestCase):
         self.script = self.root / ".github" / "release" / "release.py"
 
     def outputs(self, path):
-        """The step outputs written to a GITHUB_OUTPUT file."""
-        return dict(line.split("=", 1) for line in path.read_text(encoding="utf-8").splitlines())
+        """The step outputs written to a GITHUB_OUTPUT file, where a multiline value sits between `key<<DELIMITER` and
+        `DELIMITER` lines."""
+        values = {}
+        lines = iter(path.read_text(encoding="utf-8").splitlines())
+        for line in lines:
+            key, separator, delimiter = line.partition("<<")
+            if not separator:
+                key, _, values[key] = line.partition("=")
+                continue
+            body = []
+            for body_line in lines:
+                if body_line == delimiter:
+                    break
+                body.append(body_line)
+            values[key] = "\n".join(body)
+        return values
+
+    def run_notes(self, tag):
+        """Plans the tag and runs the notes step on that plan; returns the step's result and its outputs."""
+        plan = self.folder / "plan.json"
+        run_cli(self.script, "plan", "--tag", tag, "--target", "dry-run", "--out", str(plan))
+        output = self.folder / "output-notes"
+        output.write_bytes(b"")
+        result = run_cli(self.script, "notes", "--plan", str(plan), output=str(output))
+        return result, self.outputs(output)
 
     def test_plan_writes_the_environment_and_the_login_endpoints_of_each_target(self):
         """Plan writes the environment and the login endpoints of each target."""
@@ -60,6 +86,42 @@ class ReleaseCliTest(unittest.TestCase):
         result = run_cli(self.script, "plan", "--tag", "26.9.0-rc1", "--target", "production", "--prerelease", "false", "--out", str(self.folder / "plan.json"))
         self.assertEqual(result.returncode, 1)
         self.assertIn("must be published as a GitHub pre-release", result.stdout)
+
+    def test_notes_send_the_changelog_section_and_slack_a_clipped_copy_linking_the_changelog_of_the_tag(self):
+        """The section of the tag's own changelog becomes the notes output whatever its line endings; the Slack copy is
+        clipped to the Slack limit and ends with the link to that changelog at the tag, which Discord links too."""
+        section = "\n".join(f"* Fixed the issue number {number} of a long release." for number in range(1, 101))
+        write_core(self.root, "26.9.0", f"## 26.9.0\n\n{section}\n\n## 26.8.0\n* Old.\n".replace("\n", "\r\n"))
+        write_ui(self.root, "26.8.1", f"## 26.8.1\n{section}\n\n## 26.8.0\n* Old UI.\n")
+        for tag, path in (("26.9.0", "CHANGELOG.md"), ("26.8.1-ui", "ui/Countly.UI.WebView2/CHANGELOG.md")):
+            with self.subTest(tag=tag):
+                result, values = self.run_notes(tag)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                url = CHANGELOG_URL.format(tag=tag, changelog=path)
+                tail = f"...\nFull changelog: {url}"
+                self.assertEqual(values, {"changelog_url": url, "notes": section, "slack_notes": clip_notes(section, SLACK_NOTES_LIMIT, tail)})
+                self.assertTrue(values["slack_notes"].endswith(f"\n{tail}"))
+                self.assertLessEqual(len(values["slack_notes"]), SLACK_NOTES_LIMIT)
+
+    def test_a_short_section_goes_to_slack_whole(self):
+        """A section within the Slack limit is the Slack copy as it is, without the tail."""
+        write_core(self.root, "26.9.0", "## 26.9.0\n* Added a.\n\n## 26.8.0\n* Old.\n")
+        result, values = self.run_notes("26.9.0")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((values["notes"], values["slack_notes"]), ("* Added a.", "* Added a."))
+
+    def test_without_a_changelog_section_the_notes_step_warns_and_writes_only_the_changelog_link(self):
+        """An empty section, a missing heading or a missing changelog leave the announcement to the GitHub release text."""
+        cases = {"empty-section": "## 26.9.0\n\n## 26.8.0\n* Old.\n", "no-heading": "## 26.8.0\n* Old.\n", "no-changelog": None}
+        for name, changelog in cases.items():
+            with self.subTest(name):
+                write_core(self.root, "26.9.0", changelog or "")
+                if changelog is None:
+                    (self.root / "CHANGELOG.md").unlink()
+                result, values = self.run_notes("26.9.0")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(values, {"changelog_url": CHANGELOG_URL.format(tag="26.9.0", changelog="CHANGELOG.md")})
+                self.assertIn("::warning::no changelog section for 26.9.0", result.stdout)
 
     def test_stage_accepts_only_the_planned_packages_and_writes_the_manifest(self):
         """Stage accepts only the planned packages and writes the manifest."""
