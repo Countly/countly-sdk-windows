@@ -41,9 +41,11 @@ namespace CountlySDK.CountlyCommon
         private int countError = 0;
         private int statusCode = -1;
         private string errorMessage = "";
-        // Backoff counters: no backoff mechanism exists yet; serialized as 0 for wire compatibility.
+        // how many backoffs started, and the longest series of backoffs with no request answered in time between them
         private int backoff = 0;
         private int consecutiveBackoff = 0;
+        // the current series of backoffs, kept in memory only, so a restart starts a new one
+        private int backoffSeries = 0;
         private Dictionary<string, Dictionary<string, int>> methodUsage = new Dictionary<string, Dictionary<string, int>>();
         private Dictionary<string, int> logCodes = new Dictionary<string, int>();
 
@@ -199,6 +201,34 @@ namespace CountlySDK.CountlyCommon
         internal void LogWarning() { lock (hcLock) { countWarn++; } }
 
         internal void LogError() { lock (hcLock) { countError++; } }
+
+        /// <summary>
+        /// Counts a backoff of the request queue and lengthens the current series of backoffs, keeping the longest
+        /// series. Counts the "w320" log code, and "w321" when the backoff follows another one.
+        /// </summary>
+        internal void LogBackoff()
+        {
+            lock (hcLock) {
+                bool continuesSeries = backoffSeries > 0;
+                backoff++;
+                backoffSeries++;
+                consecutiveBackoff = Math.Max(consecutiveBackoff, backoffSeries);
+                AddCount(logCodes, "w320", 1);
+                if (continuesSeries) {
+                    AddCount(logCodes, "w321", 1);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Ends the current series of backoffs, when a queued request was answered in time
+        /// </summary>
+        internal void LogAnsweredInTime()
+        {
+            lock (hcLock) {
+                backoffSeries = 0;
+            }
+        }
 
         /// <summary>
         /// Keeps the status code and the answer of the last queued request the server answered with a failure.

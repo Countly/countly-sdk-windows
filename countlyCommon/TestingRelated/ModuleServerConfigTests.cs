@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
 using CountlySDK;
 using CountlySDK.CountlyCommon;
 using CountlySDK.CountlyCommon.Entities;
@@ -22,6 +24,7 @@ namespace TestProject_common
         public void Dispose()
         {
             Countly.Instance.HaltInternal().Wait();
+            Countly.Instance.requestBackoff.clockMs = RequestBackoff.SystemClockMs;
         }
 
         [Fact]
@@ -596,6 +599,370 @@ namespace TestProject_common
             Countly.Instance.ChangeDeviceId("new_device_id").Wait();
             Assert.Equal(2, scCalls);
             server.Dispose();
+        }
+
+        // ---- backoff ----
+
+        private long backoffNowMs = 1000000;
+
+        /// <summary>
+        /// A server that takes the given seconds of the test clock to answer each queued request marked "slow"
+        /// </summary>
+        private MockHttpServer SlowServer(int answerSeconds, Func<string, int> status = null)
+        {
+            return new MockHttpServer((body) => {
+                if (body.Contains("slow=1")) {
+                    Interlocked.Add(ref backoffNowMs, answerSeconds * 1000L);
+                }
+                return null;
+            }, status);
+        }
+
+        /// <summary>
+        /// Inits the SDK against the server with the given behavior settings, without the health check request, on the
+        /// test clock, and empties the request queue
+        /// </summary>
+        private void InitForBackoff(MockHttpServer server, string settings, int maxQueueSize = 1000)
+        {
+            CountlyConfig cc = TestHelper.GetConfig();
+            cc.serverUrl = server.Url;
+            cc.DisableHealthCheck();
+            cc.SetMaxRequestQueueSize(maxQueueSize);
+            cc.SetSDKBehaviorSettings(settings);
+            cc.DisableSDKBehaviorSettingsUpdates();
+            Countly.Instance.requestBackoff.clockMs = () => Interlocked.Read(ref backoffNowMs);
+            Countly.Instance.Init(cc).Wait();
+            Countly.Instance.StoredRequests.Clear();
+        }
+
+        /// <summary>
+        /// The current wall-clock time in milliseconds since the Unix epoch, as request timestamps hold it
+        /// </summary>
+        private static long EpochMs()
+        {
+            return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+        }
+
+        /// <summary>
+        /// Puts a request with the given "name" in the queue, marked "slow" when the server should answer it slowly
+        /// </summary>
+        private static void EnqueueNamed(string name, bool slow, long timestampMs = 0)
+        {
+            string request = "app_key=" + TestHelper.APP_KEY + "&timestamp=" + (timestampMs == 0 ? EpochMs() : timestampMs) + "&name=" + name + (slow ? "&slow=1" : "");
+            Countly.Instance.StoredRequests.Enqueue(new StoredRequest(request));
+        }
+
+        /// <summary>
+        /// The "name" of every queued request the server received, in order
+        /// </summary>
+        private static List<string> SentNames(MockHttpServer server)
+        {
+            return server.Requests.Where(r => r.Params.ContainsKey("name")).Select(r => r.Params["name"]).ToList();
+        }
+
+        /// <summary>
+        /// Checks that the backoff settings hold their defaults: on, 10 seconds, half of the queue, 24 hours, 60 seconds
+        /// </summary>
+        private static void AssertBackoffDefaults()
+        {
+            ModuleServerConfig sc = Countly.Instance.moduleServerConfig;
+            Assert.True(sc.GetBackoffEnabled());
+            Assert.Equal(10, sc.GetBackoffAcceptedTimeoutSeconds());
+            Assert.Equal(0.5, sc.GetBackoffQueuePercentage());
+            Assert.Equal(24, sc.GetBackoffRequestAgeHours());
+            Assert.Equal(60, sc.GetBackoffDurationSeconds());
+        }
+
+        [Fact]
+        /// <summary>Without backoff settings the defaults apply: on, 10 seconds, half of the queue, 24 hours, 60 seconds.</summary>
+        public void BackoffSettings_Defaults()
+        {
+            CountlyConfig cc = TestHelper.GetConfig();
+            cc.DisableSDKBehaviorSettingsUpdates();
+            Countly.Instance.Init(cc).Wait();
+
+            AssertBackoffDefaults();
+        }
+
+        [Fact]
+        /// <summary>The backoff settings are read from the behavior settings.</summary>
+        public void BackoffSettings_Applied()
+        {
+            CountlyConfig cc = TestHelper.GetConfig();
+            cc.SetSDKBehaviorSettings("{\"c\":{\"bom\":false,\"bom_at\":3,\"bom_rqp\":0.25,\"bom_ra\":2,\"bom_d\":5}}");
+            cc.DisableSDKBehaviorSettingsUpdates();
+            Countly.Instance.Init(cc).Wait();
+
+            ModuleServerConfig sc = Countly.Instance.moduleServerConfig;
+            Assert.False(sc.GetBackoffEnabled());
+            Assert.Equal(3, sc.GetBackoffAcceptedTimeoutSeconds());
+            Assert.Equal(0.25, sc.GetBackoffQueuePercentage());
+            Assert.Equal(2, sc.GetBackoffRequestAgeHours());
+            Assert.Equal(5, sc.GetBackoffDurationSeconds());
+        }
+
+        [Fact]
+        /// <summary>A queue share of exactly 1, sent as a whole number, is accepted.</summary>
+        public void BackoffSettings_QueueShareOfOne_Accepted()
+        {
+            CountlyConfig cc = TestHelper.GetConfig();
+            cc.SetSDKBehaviorSettings("{\"c\":{\"bom_rqp\":1}}");
+            cc.DisableSDKBehaviorSettingsUpdates();
+            Countly.Instance.Init(cc).Wait();
+
+            Assert.Equal(1.0, Countly.Instance.moduleServerConfig.GetBackoffQueuePercentage());
+        }
+
+        [Theory]
+        [InlineData("\"bom\":\"no\",\"bom_at\":0,\"bom_rqp\":0,\"bom_ra\":-2,\"bom_d\":2.5")]
+        [InlineData("\"bom\":0,\"bom_at\":\"10\",\"bom_rqp\":1.5,\"bom_ra\":1.5,\"bom_d\":0")]
+        [InlineData("\"bom\":null,\"bom_at\":-1,\"bom_rqp\":\"0.5\",\"bom_ra\":0,\"bom_d\":-60")]
+        [InlineData("\"bom_rqp\":-0.5")]
+        /// <summary>Backoff values of the wrong type or out of range are ignored, so the defaults stay.</summary>
+        public void BackoffSettings_InvalidValuesIgnored(string values)
+        {
+            CountlyConfig cc = TestHelper.GetConfig();
+            cc.SetSDKBehaviorSettings("{\"c\":{" + values + "}}");
+            cc.DisableSDKBehaviorSettingsUpdates();
+            Countly.Instance.Init(cc).Wait();
+
+            AssertBackoffDefaults();
+        }
+
+        [Fact]
+        /// <summary>
+        /// A request answered in exactly the accepted time pauses the queue: sending stops, also when the app asks for
+        /// it, and starts again once the backoff duration has passed.
+        /// </summary>
+        public void Backoff_SlowAnswer_PausesUntilDurationPassed()
+        {
+            using (MockHttpServer server = SlowServer(10)) {
+                InitForBackoff(server, "{\"c\":{}}");
+                EnqueueNamed("r1", true);
+                EnqueueNamed("r2", false);
+                EnqueueNamed("r3", false);
+
+                Countly.Instance.Upload().Wait();
+                Assert.Equal(new List<string> { "r1" }, SentNames(server));
+                Assert.Equal(2, Countly.Instance.StoredRequests.Count);
+
+                Interlocked.Add(ref backoffNowMs, 59999);
+                Countly.Instance.AttemptToSendStoredRequests().Wait();
+                Assert.Equal(new List<string> { "r1" }, SentNames(server));
+
+                Interlocked.Add(ref backoffNowMs, 1);
+                Countly.Instance.AttemptToSendStoredRequests().Wait();
+                Assert.Equal(new List<string> { "r1", "r2", "r3" }, SentNames(server));
+                Assert.Empty(Countly.Instance.StoredRequests);
+            }
+        }
+
+        [Fact]
+        /// <summary>After the backoff duration the queue is sent again without any call of the app.</summary>
+        public void Backoff_ResumesByItself()
+        {
+            using (MockHttpServer server = SlowServer(10)) {
+                InitForBackoff(server, "{\"c\":{\"bom_d\":1}}");
+                EnqueueNamed("r1", true);
+                EnqueueNamed("r2", false);
+
+                Countly.Instance.Upload().Wait();
+                Assert.Equal(new List<string> { "r1" }, SentNames(server));
+
+                DateTime deadline = DateTime.UtcNow.AddSeconds(15);
+                while (SentNames(server).Count < 2 && DateTime.UtcNow < deadline) {
+                    Thread.Sleep(50);
+                }
+                Assert.Equal(new List<string> { "r1", "r2" }, SentNames(server));
+            }
+        }
+
+        [Fact]
+        /// <summary>An answer faster than the accepted time does not pause the queue.</summary>
+        public void Backoff_FastAnswer_NoPause()
+        {
+            using (MockHttpServer server = SlowServer(9)) {
+                InitForBackoff(server, "{\"c\":{}}");
+                EnqueueNamed("r1", true);
+                EnqueueNamed("r2", false);
+
+                Countly.Instance.Upload().Wait();
+                Assert.Equal(new List<string> { "r1", "r2" }, SentNames(server));
+                Assert.False(Countly.Instance.requestBackoff.IsPaused());
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// While more requests than the accepted share of the queue size are left, slow answers do not pause; at
+        /// exactly that share they do.
+        /// </summary>
+        public void Backoff_FullerQueue_NoPauseUntilShareReached()
+        {
+            using (MockHttpServer server = SlowServer(10)) {
+                InitForBackoff(server, "{\"c\":{\"bom_rqp\":0.5}}", 4);
+                EnqueueNamed("r1", true);
+                EnqueueNamed("r2", true);
+                EnqueueNamed("r3", true);
+                EnqueueNamed("r4", true);
+
+                Countly.Instance.Upload().Wait();
+                // after r1 three of four are left, more than half; after r2 two are left, exactly half
+                Assert.Equal(new List<string> { "r1", "r2" }, SentNames(server));
+                Assert.True(Countly.Instance.requestBackoff.IsPaused());
+            }
+        }
+
+        [Fact]
+        /// <summary>A slow answer to a request older than the accepted age does not pause the queue.</summary>
+        public void Backoff_OldRequest_NoPause()
+        {
+            using (MockHttpServer server = SlowServer(10)) {
+                InitForBackoff(server, "{\"c\":{\"bom_ra\":24}}");
+                EnqueueNamed("r1", true, EpochMs() - 25L * 60L * 60L * 1000L);
+                EnqueueNamed("r2", false);
+
+                Countly.Instance.Upload().Wait();
+                Assert.Equal(new List<string> { "r1", "r2" }, SentNames(server));
+                Assert.False(Countly.Instance.requestBackoff.IsPaused());
+            }
+        }
+
+        [Fact]
+        /// <summary>A slow request that failed stays in the queue and neither pauses nor counts a backoff.</summary>
+        public void Backoff_FailedRequest_NoPause()
+        {
+            bool fail = true;
+            using (MockHttpServer server = SlowServer(10, (body) => fail ? 500 : 200)) {
+                InitForBackoff(server, "{\"c\":{}}");
+                EnqueueNamed("r1", true);
+
+                Assert.False(Countly.Instance.Upload().Result);
+                Assert.Single(Countly.Instance.StoredRequests);
+                Assert.False(Countly.Instance.requestBackoff.IsPaused());
+                Assert.Equal(0, Countly.Instance.moduleHealthCheck.Snapshot().bom);
+                Assert.Equal(0, Countly.Instance.moduleHealthCheck.LogCodeCount("w320"));
+
+                // the same slow request succeeding pauses the queue
+                fail = false;
+                EnqueueNamed("r2", false);
+                Countly.Instance.Upload().Wait();
+                Assert.Equal(new List<string> { "r1", "r1" }, SentNames(server));
+                Assert.True(Countly.Instance.requestBackoff.IsPaused());
+                Assert.Equal(1, Countly.Instance.moduleHealthCheck.Snapshot().bom);
+            }
+        }
+
+        [Fact]
+        /// <summary>With "bom" false a slow answer does not pause the queue.</summary>
+        public void Backoff_Disabled_NoPause()
+        {
+            using (MockHttpServer server = SlowServer(10)) {
+                InitForBackoff(server, "{\"c\":{\"bom\":false}}");
+                EnqueueNamed("r1", true);
+                EnqueueNamed("r2", false);
+
+                Countly.Instance.Upload().Wait();
+                Assert.Equal(new List<string> { "r1", "r2" }, SentNames(server));
+                Assert.Equal(0, Countly.Instance.moduleHealthCheck.Snapshot().bom);
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// Each backoff counts one, the longest series of backoffs without a request answered in time is kept, and a
+        /// backoff counts w320, plus w321 when it follows another one.
+        /// </summary>
+        public void Backoff_CountedInHealthCheck()
+        {
+            using (MockHttpServer server = SlowServer(10)) {
+                InitForBackoff(server, "{\"c\":{}}");
+                EnqueueNamed("a", true);
+                EnqueueNamed("b", true);
+                EnqueueNamed("c", false);
+                EnqueueNamed("d", true);
+
+                Countly.Instance.Upload().Wait();
+                Interlocked.Add(ref backoffNowMs, 60000);
+                Countly.Instance.Upload().Wait();
+                Interlocked.Add(ref backoffNowMs, 60000);
+                Countly.Instance.Upload().Wait();
+
+                Assert.Equal(new List<string> { "a", "b", "c", "d" }, SentNames(server));
+                HealthSnapshot hc = Countly.Instance.moduleHealthCheck.Snapshot();
+                Assert.Equal(3, hc.bom);
+                Assert.Equal(2, hc.cbom);
+                Assert.Equal(3, Countly.Instance.moduleHealthCheck.LogCodeCount("w320"));
+                Assert.Equal(1, Countly.Instance.moduleHealthCheck.LogCodeCount("w321"));
+            }
+        }
+
+        [Fact]
+        /// <summary>The largest backoff duration the server can send pauses for the longest time a timer allows instead of failing.</summary>
+        public void Backoff_LargestDuration_PausesForTheLongestAllowedTime()
+        {
+            using (MockHttpServer server = SlowServer(10)) {
+                InitForBackoff(server, "{\"c\":{\"bom_d\":2147483647}}");
+                EnqueueNamed("r1", true);
+                EnqueueNamed("r2", false);
+
+                Assert.True(Countly.Instance.Upload().Result);
+                Assert.Equal(new List<string> { "r1" }, SentNames(server));
+
+                Interlocked.Add(ref backoffNowMs, RequestBackoff.MaxPauseMs - 1);
+                Assert.True(Countly.Instance.requestBackoff.IsPaused());
+                Interlocked.Add(ref backoffNowMs, 1);
+                Countly.Instance.Upload().Wait();
+                Assert.Equal(new List<string> { "r1", "r2" }, SentNames(server));
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// While the request queue is paused, events and crashes wait too, and are sent once the pause has ended.
+        /// </summary>
+        public void Backoff_EventsAndCrashesWaitForThePause()
+        {
+            using (MockHttpServer server = SlowServer(10)) {
+                InitForBackoff(server, "{\"c\":{}}");
+                EnqueueNamed("r1", true);
+                Countly.Instance.Upload().Wait();
+                int sentBefore = server.Requests.Count;
+
+                Countly.RecordEvent("paused_event").Wait();
+                Countly.RecordException("paused_crash").Wait();
+                Countly.Instance.AttemptToSendStoredRequests().Wait();
+                Assert.Equal(sentBefore, server.Requests.Count);
+                Assert.Single(Countly.Instance.Events);
+                Assert.Single(Countly.Instance.Exceptions);
+
+                Interlocked.Add(ref backoffNowMs, 60000);
+                Countly.Instance.Upload().Wait();
+                Assert.Contains(server.Requests, r => r.Params.ContainsKey("events") && r.Params["events"].Contains("paused_event"));
+                Assert.Contains(server.Requests, r => r.Params.ContainsKey("crash") && r.Params["crash"].Contains("paused_crash"));
+                Assert.Empty(Countly.Instance.Events);
+                Assert.Empty(Countly.Instance.Exceptions);
+            }
+        }
+
+        [Fact]
+        /// <summary>The pause is kept in memory only: after halt and a new init the queue is sent at once.</summary>
+        public void Backoff_HaltEndsThePause()
+        {
+            using (MockHttpServer server = SlowServer(10)) {
+                InitForBackoff(server, "{\"c\":{}}");
+                EnqueueNamed("r1", true);
+                Countly.Instance.Upload().Wait();
+                Assert.True(Countly.Instance.requestBackoff.IsPaused());
+
+                Countly.Instance.HaltInternal().Wait();
+                Assert.False(Countly.Instance.requestBackoff.IsPaused());
+
+                InitForBackoff(server, "{\"c\":{}}");
+                EnqueueNamed("r2", false);
+                Countly.Instance.Upload().Wait();
+                Assert.Equal(new List<string> { "r1", "r2" }, SentNames(server));
+            }
         }
     }
 }

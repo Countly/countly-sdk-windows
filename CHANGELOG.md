@@ -1,4 +1,6 @@
 ## XX.XX.XX
+* Added a backoff mechanism. When the server answers a queued request slowly, the SDK pauses sending the request queue for a while, so a struggling server gets time to recover. Recording goes on, and sending starts again by itself. It is set in SDK behavior settings.
+
 * Mitigated an issue where a content zone interval of 15 seconds, set with "ContentZoneTimerInterval" or in SDK behavior settings, was ignored. 15 seconds is the smallest valid interval.
 * Mitigated an issue where events sent by content were recorded without their duration, which left the average visible time of in-app messages and the average completion time of surveys empty.
 * Mitigated an issue where a text cut at a length limit could end with half of an emoji. On .NET Framework, recording it threw an exception, and no more data was sent until the next start. Such an emoji is now left out, and half of one in a text from the app is replaced.

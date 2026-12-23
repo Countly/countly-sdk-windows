@@ -498,6 +498,45 @@ namespace TestProject_common
         }
 
         [Fact]
+        /// <summary>
+        /// Each backoff counts one and w320; one that follows another also counts w321 and lengthens the series. A
+        /// request answered in time ends the series, and the longest series is kept.
+        /// </summary>
+        public void Backoff_CountsBackoffsAndTheLongestSeries()
+        {
+            ModuleHealthCheck m = new ModuleHealthCheck(null, () => TestHelper.SERVER_URL, false, TestHelper.APP_VERSION);
+            m.LogBackoff();
+            m.LogBackoff();
+            m.LogAnsweredInTime();
+            m.LogBackoff();
+
+            HealthSnapshot hc = m.Snapshot();
+            Assert.Equal(3, hc.bom);
+            Assert.Equal(2, hc.cbom);
+            Assert.Equal(3, m.LogCodeCount("w320"));
+            Assert.Equal(1, m.LogCodeCount("w321"));
+        }
+
+        [Fact]
+        /// <summary>The counters are stored, the current series is not: after a restart the next backoff starts a new series.</summary>
+        public void Backoff_SeriesStartsAgainAfterRestart()
+        {
+            ModuleHealthCheck m = new ModuleHealthCheck(null, () => TestHelper.SERVER_URL, false, TestHelper.APP_VERSION);
+            m.LogBackoff();
+            m.SaveState();
+
+            ModuleHealthCheck reloaded = new ModuleHealthCheck(null, () => TestHelper.SERVER_URL, false, TestHelper.APP_VERSION);
+            Assert.Equal(1, reloaded.Snapshot().bom);
+            Assert.Equal(1, reloaded.Snapshot().cbom);
+
+            reloaded.LogBackoff();
+            Assert.Equal(2, reloaded.Snapshot().bom);
+            Assert.Equal(1, reloaded.Snapshot().cbom);
+            Assert.Equal(2, reloaded.LogCodeCount("w320"));
+            Assert.Equal(0, reloaded.LogCodeCount("w321"));
+        }
+
+        [Fact]
         /// <summary>Stored entries of the wrong type are skipped, the usable ones are read.</summary>
         public void Load_SkipsEntriesOfTheWrongType()
         {

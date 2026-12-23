@@ -1,0 +1,124 @@
+using System;
+using System.Diagnostics;
+using CountlySDK.Helpers;
+
+namespace CountlySDK.CountlyCommon
+{
+    /// <summary>
+    /// The pause of the request queue after a slow server answer. It is kept in memory only, and ends by itself
+    /// once its duration has passed.
+    /// </summary>
+    internal class RequestBackoff
+    {
+        private static readonly Stopwatch systemClock = Stopwatch.StartNew();
+
+        // the longest due time a Timer accepts, about 49 days
+        internal const long MaxPauseMs = 4294967294L;
+
+        /// <summary>
+        /// Milliseconds of a clock that only moves forward, unaffected by changes of the device time
+        /// </summary>
+        internal static readonly Func<long> SystemClockMs = () => systemClock.ElapsedMilliseconds;
+
+        /// <summary>
+        /// The clock the pause and the answer times are measured with, in milliseconds
+        /// </summary>
+        internal Func<long> clockMs = SystemClockMs;
+
+        private readonly Action resume;
+        private readonly object backoffLock = new object();
+        private long pausedUntilMs = 0;
+        private System.Threading.Timer resumeTimer = null;
+        // the running pause, null when there is none; a timer callback of an ended pause finds another one here and does nothing
+        private object currentPause = null;
+
+        /// <summary>
+        /// Creates the backoff of a request queue
+        /// </summary>
+        /// <param name="resume">sends the queue again once a pause has ended by itself</param>
+        internal RequestBackoff(Action resume)
+        {
+            this.resume = resume;
+        }
+
+        /// <summary>
+        /// The current time of the backoff clock
+        /// </summary>
+        /// <returns>milliseconds</returns>
+        internal long NowMs()
+        {
+            return clockMs();
+        }
+
+        /// <summary>
+        /// Tells whether the request queue is paused now, and ends a pause whose duration has passed
+        /// </summary>
+        /// <returns>true while the queue may not be sent</returns>
+        internal bool IsPaused()
+        {
+            lock (backoffLock) {
+                if (currentPause != null && NowMs() >= pausedUntilMs) {
+                    EndPause();
+                }
+                return currentPause != null;
+            }
+        }
+
+        /// <summary>
+        /// Pauses the request queue for the given duration, after which it is sent again by itself
+        /// </summary>
+        /// <param name="durationSeconds">length of the pause, at least 1 second; a longer one than MaxPauseMs is cut to it</param>
+        internal void Start(int durationSeconds)
+        {
+            long durationMs = Math.Min(durationSeconds * 1000L, MaxPauseMs);
+            lock (backoffLock) {
+                EndPause();
+                pausedUntilMs = NowMs() + durationMs;
+                currentPause = new object();
+                resumeTimer = new System.Threading.Timer(OnPauseElapsed, currentPause, durationMs, System.Threading.Timeout.Infinite);
+            }
+        }
+
+        /// <summary>
+        /// Ends a pause without sending anything, when the SDK is halted
+        /// </summary>
+        internal void Stop()
+        {
+            lock (backoffLock) {
+                EndPause();
+            }
+        }
+
+        /// <summary>
+        /// Ends the pause and stops its timer; called with backoffLock held
+        /// </summary>
+        private void EndPause()
+        {
+            currentPause = null;
+            if (resumeTimer != null) {
+                resumeTimer.Dispose();
+                resumeTimer = null;
+            }
+        }
+
+        /// <summary>
+        /// Ends the pause once its duration has passed and sends the queue again
+        /// </summary>
+        /// <param name="pause">the pause the timer was started for</param>
+        private void OnPauseElapsed(object pause)
+        {
+            lock (backoffLock) {
+                if (pause != currentPause) {
+                    return;
+                }
+                EndPause();
+            }
+
+            try {
+                resume();
+            } catch (Exception ex) {
+                UtilityHelper.CountlyLogging("[RequestBackoff] OnPauseElapsed, sending the queue again failed: " + ex.Message);
+            }
+        }
+    }
+}

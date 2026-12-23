@@ -66,6 +66,15 @@ namespace CountlySDK.CountlyCommon
         internal ModuleContent moduleContent;
         internal ModuleServerConfig moduleServerConfig;
         internal ModuleHealthCheck moduleHealthCheck;
+        internal readonly RequestBackoff requestBackoff;
+
+        /// <summary>
+        /// Creates the SDK instance with its request queue backoff
+        /// </summary>
+        protected CountlyBase()
+        {
+            requestBackoff = new RequestBackoff(OnBackoffEnded);
+        }
 
         public abstract string sdkName();
 
@@ -416,7 +425,7 @@ namespace CountlySDK.CountlyCommon
             StoredRequest sr = null;
 
             lock (sync) {
-                if (uploadInProgress) {
+                if (uploadInProgress || IsQueuePaused("UploadStoredRequests")) {
                     return true;
                 }
                 uploadInProgress = true;
@@ -428,7 +437,9 @@ namespace CountlySDK.CountlyCommon
             }
 
             if (sr != null) {
+                long sendStartMs = requestBackoff.NowMs();
                 RequestResult requestResult = await Api.Instance.SendStoredRequest(ServerUrl, sr, GetRemainingRequestCount());
+                long answerMs = requestBackoff.NowMs() - sendStartMs;
 
                 if (requestResult != null && requestResult.IsSuccess()) {
                     //if it's a successful or bad request, remove it from the queue
@@ -446,6 +457,7 @@ namespace CountlySDK.CountlyCommon
                             bool success = SaveStoredRequests().Result;//todo, handle this in the future
                         }
 
+                        StartBackoffIfSlow(sr, answerMs, StoredRequests.Count);
                     }
                     return true;
                 } else {
@@ -460,6 +472,69 @@ namespace CountlySDK.CountlyCommon
         }
 
         /// <summary>
+        /// Tells whether queued data waits now, because the request queue is paused after a slow answer; called with sync held
+        /// </summary>
+        /// <param name="caller">name of the upload method, for the log line</param>
+        /// <returns>true while nothing queued may be sent</returns>
+        private bool IsQueuePaused(string caller)
+        {
+            if (!requestBackoff.IsPaused()) {
+                return false;
+            }
+            UtilityHelper.CountlyLogging("[CountlyBase] " + caller + ", the request queue is paused after a slow answer");
+            return true;
+        }
+
+        /// <summary>
+        /// Pauses the request queue after a queued request succeeded, when its answer was slow, few requests are left
+        /// and the request is recent. A request answered in time ends the current series of backoffs. Called with
+        /// sync held, so no other upload sends before the pause starts.
+        /// </summary>
+        /// <param name="sent">the request that succeeded and left the queue</param>
+        /// <param name="answerMs">milliseconds from sending the request until its whole answer arrived</param>
+        /// <param name="remaining">how many requests are still in the queue</param>
+        private void StartBackoffIfSlow(StoredRequest sent, long answerMs, int remaining)
+        {
+            ModuleServerConfig serverConfig = moduleServerConfig;
+            ModuleHealthCheck healthCheck = moduleHealthCheck;
+            if (serverConfig == null || !serverConfig.GetBackoffEnabled()) {
+                return;
+            }
+
+            if (answerMs < serverConfig.GetBackoffAcceptedTimeoutSeconds() * 1000L) {
+                healthCheck?.LogAnsweredInTime();
+                return;
+            }
+
+            if (remaining > Configuration.RequestQueueMaxSize * serverConfig.GetBackoffQueuePercentage()) {
+                UtilityHelper.CountlyLogging("[CountlyBase] StartBackoffIfSlow, slow answer, but [" + remaining + "] requests are waiting, so sending goes on");
+                return;
+            }
+
+            long nowMs = timeHelper.ToUnixTime(DateTime.UtcNow);
+            if (IsRequestTooOld(sent.Request, nowMs - serverConfig.GetBackoffRequestAgeHours() * 3600000L)) {
+                UtilityHelper.CountlyLogging("[CountlyBase] StartBackoffIfSlow, slow answer to an old request, so sending goes on");
+                return;
+            }
+
+            int durationSeconds = serverConfig.GetBackoffDurationSeconds();
+            UtilityHelper.CountlyLogging("[CountlyBase] StartBackoffIfSlow, the server answered in [" + answerMs + "] ms, pausing the request queue for [" + durationSeconds + "] seconds");
+            requestBackoff.Start(durationSeconds);
+            healthCheck?.LogBackoff();
+        }
+
+        /// <summary>
+        /// Sends the queue again once a pause of the request queue has ended by itself
+        /// </summary>
+        private void OnBackoffEnded()
+        {
+            if (!IsInitialized()) {
+                return;
+            }
+            _ = Upload();
+        }
+
+        /// <summary>
         /// Uploads sessions queue to Countly server
         /// </summary>
         /// <returns></returns>
@@ -469,7 +544,7 @@ namespace CountlySDK.CountlyCommon
             SessionEvent sessionEvent = null;
 
             lock (sync) {
-                if (uploadInProgress) {
+                if (uploadInProgress || IsQueuePaused("UploadSessions")) {
                     return true;
                 }
                 uploadInProgress = true;
@@ -896,7 +971,7 @@ namespace CountlySDK.CountlyCommon
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'UploadEvents'");
             lock (sync) {
                 // Allow uploading in one thread only
-                if (uploadInProgress) {
+                if (uploadInProgress || IsQueuePaused("UploadEvents")) {
                     return true;
                 }
 
@@ -1118,7 +1193,7 @@ namespace CountlySDK.CountlyCommon
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'UploadExceptions'");
             lock (sync) {
                 // Allow uploading in one thread only
-                if (uploadInProgress) {
+                if (uploadInProgress || IsQueuePaused("UploadExceptions")) {
                     return true;
                 }
 
@@ -1207,7 +1282,7 @@ namespace CountlySDK.CountlyCommon
                 }
 
                 // Allow uploading in one thread only
-                if (uploadInProgress) {
+                if (uploadInProgress || IsQueuePaused("UploadUserDetails")) {
                     return true;
                 }
 
@@ -1494,6 +1569,7 @@ namespace CountlySDK.CountlyCommon
                 if (moduleHealthCheck != null) { moduleHealthCheck.UnregisterHooks(); }
                 moduleHealthCheck = null;
                 ModuleHealthCheck.ClearPending();
+                requestBackoff.Stop();
                 UtilityHelper.LogListenerHook = null;
             }
             if (clearStorage) {
