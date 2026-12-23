@@ -167,11 +167,11 @@ namespace CountlySDK.CountlyCommon
         private bool sessionRunning = false;
 
         // True while the update timer runs
-        private bool updateTimerRunning = false;
+        private bool updateTimerRunning;
 
         // How many device ID or app key changes are going on. Until they are done nothing is uploaded and no session begins,
         // so nothing of the new user or app can go out under the old device ID or app key, or the other way around
-        private int userChangesInProgress = 0;
+        private int userChangesInProgress;
 
         //holds device info
         internal Device DeviceData = new Device();
