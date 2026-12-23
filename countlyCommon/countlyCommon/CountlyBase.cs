@@ -506,6 +506,11 @@ namespace CountlySDK.CountlyCommon
                 return;
             }
 
+            if (answer.serverUrl != ServerUrl) {
+                UtilityHelper.CountlyLogging("[CountlyBase] StartBackoffIfSlow, the server URL changed during the request, so its answer time tells nothing about the current server");
+                return;
+            }
+
             if (answer.answerMs < serverConfig.GetBackoffAcceptedTimeoutSeconds() * 1000L) {
                 healthCheck?.LogAnsweredInTime();
                 return;
@@ -2388,6 +2393,7 @@ namespace CountlySDK.CountlyCommon
                 ServerUrl = newServerUrl;
             }
             UtilityHelper.CountlyLogging("[CountlyBase] ChangeServerUrl, server URL changed to [" + newServerUrl + "]");
+            EndBackoff();
 
             await SendCatchUpRequests();
         }

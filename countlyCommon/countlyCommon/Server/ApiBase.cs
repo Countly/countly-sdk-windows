@@ -247,6 +247,7 @@ namespace CountlySDK.CountlyCommon.Server
                 long sentAtMs = Countly.Instance.requestBackoff.NowMs();
                 RequestResult requestResult = await RequestAsync(url, requestData, imageData, customNetworkRequestHeaders, compressedBody);
                 requestResult.answerMs = Countly.Instance.requestBackoff.NowMs() - sentAtMs;
+                requestResult.serverUrl = address;
                 // a queued request is accepted with a "result", a direct one with any JSON answer
                 if (compressedBody != null && requestResult.responseCode != -1 && !(endpoint == sdkEndpoint ? requestResult.IsSuccess() : requestResult.IsJsonAnswer())) {
                     BlockRequestCompression();

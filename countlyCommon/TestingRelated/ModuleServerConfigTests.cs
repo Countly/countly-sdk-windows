@@ -1464,5 +1464,56 @@ namespace TestProject_common
                 Assert.Equal(staysPaused ? new List<string> { "r1" } : new List<string> { "r1", "r2" }, SentNames(server));
             }
         }
+
+        [Fact]
+        /// <summary>
+        /// A pause belongs to the server that answered slowly: a server URL change ends it and sends the queue to the new
+        /// server.
+        /// </summary>
+        public void Backoff_ChangeServerUrl_EndsThePause()
+        {
+            using (MockHttpServer slowServer = SlowServer(10))
+            using (MockHttpServer newServer = new MockHttpServer()) {
+                InitForBackoff(slowServer, "{\"c\":{}}");
+                EnqueueNamed("r1", true);
+                EnqueueNamed("r2", false);
+                Countly.Instance.Upload().Wait();
+                Assert.True(Countly.Instance.requestBackoff.IsPaused());
+
+                Countly.Instance.ChangeServerUrl(newServer.Url).Wait();
+                WaitUpTo15Seconds(() => SentNames(newServer).Count == 1);
+                Assert.Equal(new List<string> { "r2" }, SentNames(newServer));
+                Assert.Equal(new List<string> { "r1" }, SentNames(slowServer));
+                Assert.False(Countly.Instance.requestBackoff.IsPaused());
+            }
+        }
+
+        [Fact]
+        /// <summary>A slow answer of the old server that arrives after a server URL change does not pause the queue.</summary>
+        public void Backoff_SlowAnswerOfTheOldServer_AfterChangeServerUrl_NoPause()
+        {
+            using (ManualResetEvent release = new ManualResetEvent(false))
+            using (MockHttpServer oldServer = new MockHttpServer(body => {
+                if (body.Contains("name=r1")) {
+                    release.WaitOne(10000);
+                    Interlocked.Add(ref backoffNowMs, 10000);
+                }
+                return null;
+            }))
+            using (MockHttpServer newServer = new MockHttpServer()) {
+                InitForBackoff(oldServer, "{\"c\":{}}");
+                EnqueueNamed("r1", false);
+                EnqueueNamed("r2", false);
+                var upload = Countly.Instance.Upload();
+                WaitUpTo15Seconds(() => SentNames(oldServer).Count == 1);
+
+                Countly.Instance.ChangeServerUrl(newServer.Url).Wait();
+                release.Set();
+                upload.Wait();
+                Assert.False(Countly.Instance.requestBackoff.IsPaused());
+                Assert.Equal(new List<string> { "r2" }, SentNames(newServer));
+                Assert.Equal(0, Countly.Instance.moduleHealthCheck.Snapshot().bom);
+            }
+        }
     }
 }
