@@ -540,6 +540,29 @@
             <param name="value"></param>
             <returns></returns>
         </member>
+        <member name="M:CountlySDK.Helpers.UtilityHelper.EscapeText(System.String,System.Func{System.String,System.String})">
+            <summary>
+            Escapes a text of any length and content. The functions of .NET Framework throw for a long text, so it is escaped in parts,
+            and for half of a character that consists of two, such as an emoji, so that half is replaced
+            </summary>
+            <param name="text">the text</param>
+            <param name="escape">Uri.EscapeDataString or Uri.EscapeUriString</param>
+            <returns>the escaped text</returns>
+        </member>
+        <member name="M:CountlySDK.Helpers.UtilityHelper.Cut(System.String,System.Int32)">
+            <summary>
+            Cuts a text to a length limit. A character that consists of two, such as an emoji, is kept whole or left out, because half of
+            it can not be sent
+            </summary>
+            <param name="text">the text</param>
+            <param name="maxLength">the length limit</param>
+            <returns>the text within the limit</returns>
+        </member>
+        <member name="M:CountlySDK.Helpers.UtilityHelper.FittingLength(System.String,System.Int32,System.Int32)">
+            <summary>
+            Counts the characters from the given start that fit into a length limit, without half of a character that consists of two
+            </summary>
+        </member>
         <member name="M:CountlySDK.Helpers.UtilityHelper.GenerateStreamFromString(System.String)">
             <summary>
             Create a stream from given string

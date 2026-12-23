@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using CountlySDK;
 using CountlySDK.Entities;
+using Newtonsoft.Json.Linq;
 using Xunit;
 using static CountlySDK.CountlyCommon.CountlyBase;
 
@@ -84,6 +85,45 @@ namespace TestProject_common
             Assert.Equal("Black_", custom["Hair"].ToString());
             Assert.Equal("5.9", custom["Heigh"].ToString());
 
+        }
+
+        [Fact]
+        /// <summary>
+        /// An emoji counts as two characters, so a length limit can fall inside one. The emoji is left out then, because half of it can not be sent.
+        /// </summary>
+        public void UserDetails_LimitInsideAnEmoji_LeavesItOut()
+        {
+            using (MockHttpServer server = InitWithMockServer(cc => {
+                cc.MaxKeyLength = 5;
+                cc.MaxValueSize = 5;
+            })) {
+                string picture = new string('p', 4095);
+
+                Countly.UserDetails.Name = "Anna😀!";
+                Countly.UserDetails.Picture = picture + "😀";
+                Countly.UserDetails.Custom.Add("mood😀s", "good😀!");
+                Countly.UserDetails.Push("tags😀s", "blue😀!");
+
+                JObject sent = JObject.Parse(SaveAndUpload(server).Single().Params["user_details"]);
+                Assert.Equal("Anna", (string)sent["name"]);
+                Assert.Equal(picture, (string)sent["picture"]);
+                Assert.Equal("{\"mood\":\"good\",\"tags\":{\"$push\":\"blue\"}}", sent["custom"].ToString(Newtonsoft.Json.Formatting.None));
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// .NET Framework escapes only texts of less than 65,520 characters. Longer user details are sent too.
+        /// </summary>
+        public void UserDetails_LongText_IsSent()
+        {
+            using (MockHttpServer server = InitWithMockServer(cc => cc.MaxValueSize = 100000)) {
+                string name = new string('x', 70000);
+
+                Countly.UserDetails.Name = name;
+
+                Assert.Equal(name, (string)JObject.Parse(SaveAndUpload(server).Single().Params["user_details"])["name"]);
+            }
         }
 
         [Fact]

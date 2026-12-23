@@ -34,6 +34,9 @@ namespace CountlySDK.Helpers
 {
     internal class UtilityHelper
     {
+        // .NET Framework escapes only texts of less than 65,520 characters
+        private const int MaxEscapeLength = 30000;
+
         /// <summary>
         /// Indicates whether the given value is null, empty or consists only of white space characters 
         /// </summary>
@@ -58,8 +61,50 @@ namespace CountlySDK.Helpers
 
         public static String EncodeDataForURL(String data)
         {
-            String escapedString = System.Uri.EscapeDataString(data);
-            return escapedString;
+            return EscapeText(data, System.Uri.EscapeDataString);
+        }
+
+        /// <summary>
+        /// Escapes a text of any length and content. The functions of .NET Framework throw for a long text, so it is escaped in parts,
+        /// and for half of a character that consists of two, such as an emoji, so that half is replaced
+        /// </summary>
+        /// <param name="text">the text</param>
+        /// <param name="escape">Uri.EscapeDataString or Uri.EscapeUriString</param>
+        /// <returns>the escaped text</returns>
+        internal static string EscapeText(string text, Func<string, string> escape)
+        {
+            text = Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(text));
+            StringBuilder escaped = new StringBuilder(text.Length * 2);
+            int start = 0;
+
+            while (start < text.Length) {
+                int length = FittingLength(text, start, MaxEscapeLength);
+                escaped.Append(escape(text.Substring(start, length)));
+                start += length;
+            }
+
+            return escaped.ToString();
+        }
+
+        /// <summary>
+        /// Cuts a text to a length limit. A character that consists of two, such as an emoji, is kept whole or left out, because half of
+        /// it can not be sent
+        /// </summary>
+        /// <param name="text">the text</param>
+        /// <param name="maxLength">the length limit</param>
+        /// <returns>the text within the limit</returns>
+        internal static string Cut(string text, int maxLength)
+        {
+            return text.Substring(0, FittingLength(text, 0, maxLength));
+        }
+
+        /// <summary>
+        /// Counts the characters from the given start that fit into a length limit, without half of a character that consists of two
+        /// </summary>
+        private static int FittingLength(string text, int start, int maxLength)
+        {
+            int length = Math.Min(maxLength, text.Length - start);
+            return length > 0 && char.IsSurrogatePair(text, start + length - 1) ? length - 1 : length;
         }
 
         public static String DecodeDataForURL(String data)
@@ -190,7 +235,7 @@ namespace CountlySDK.Helpers
                 if (code != null) {
                     ModuleHealthCheck.Track(code, area);
                 }
-                k = k.Substring(0, maxKeyLength);
+                k = Cut(k, maxKeyLength);
             }
 
             return k;
@@ -201,7 +246,7 @@ namespace CountlySDK.Helpers
             for (int i = 0; i < values.Length; ++i) {
                 if (values[i].Length > maxValueSize) {
                     UtilityHelper.CountlyLogging("[UtilityHelper] TrimValues : Max allowed value length is " + maxValueSize + ". " + values[i] + " will be truncated.");
-                    values[i] = values[i].Substring(0, maxValueSize);
+                    values[i] = Cut(values[i], maxValueSize);
                 }
             }
 
@@ -214,7 +259,7 @@ namespace CountlySDK.Helpers
             if (v != null && v.Length > 4096) {
                 UtilityHelper.CountlyLogging("[UtilityHelper] TrimUrl : Max allowed length of 'PictureUrl' is 4096.", LogLevel.WARNING);
                 ModuleHealthCheck.Track("w202");
-                v = v.Substring(0, 4096);
+                v = Cut(v, 4096);
             }
 
             return v;
@@ -233,7 +278,7 @@ namespace CountlySDK.Helpers
             if (v != null && v.Length > maxValueSize) {
                 UtilityHelper.CountlyLogging("[UtilityHelper] TrimValue : Max allowed '" + fieldName + "' length is " + maxValueSize + ". " + v + " will be truncated.", LogLevel.WARNING);
                 ModuleHealthCheck.Track("w202", area);
-                v = v.Substring(0, maxValueSize);
+                v = Cut(v, maxValueSize);
             }
 
             return v;
@@ -388,7 +433,7 @@ namespace CountlySDK.Helpers
                     string line = lines[i];
 
                     if (line.Length > maxStackTraceLineLength) {
-                        line = line.Substring(0, maxStackTraceLineLength);
+                        line = Cut(line, maxStackTraceLineLength);
                         cut = true;
                     }
 

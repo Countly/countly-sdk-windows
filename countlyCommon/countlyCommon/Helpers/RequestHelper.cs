@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using CountlySDK.CountlyCommon.Entities;
+using CountlySDK.Helpers;
 using Newtonsoft.Json;
 using static CountlySDK.CountlyCommon.CountlyBase;
 using static CountlySDK.Helpers.TimeHelper;
@@ -164,7 +165,7 @@ namespace CountlySDK.CountlyCommon.Helpers
                 }
             }
 
-            return Uri.EscapeUriString(requestStringBuilder.ToString());
+            return UtilityHelper.EscapeText(requestStringBuilder.ToString(), Uri.EscapeUriString);
         }
 
         /// <summary>

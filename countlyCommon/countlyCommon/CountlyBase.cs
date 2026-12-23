@@ -766,7 +766,7 @@ namespace CountlySDK.CountlyCommon
             if (Key.Length > config.MaxKeyLength) {
                 UtilityHelper.CountlyLogging("[CountlyBase] RecordEvent : Max allowed key length is " + config.MaxKeyLength, LogLevel.WARNING);
                 ModuleHealthCheck.Track("w201", "events");
-                Key = Key.Substring(0, config.MaxKeyLength);
+                Key = UtilityHelper.Cut(Key, config.MaxKeyLength);
             }
 
             Segmentation segments = UtilityHelper.RemoveExtraSegments(Segmentation, config.MaxSegmentationValues, "events");
@@ -1362,15 +1362,7 @@ namespace CountlySDK.CountlyCommon
                 { "user_details", userDetails }
             };
 
-            string request;
-            try {
-                request = await requestHelper.BuildRequest(requestParams);
-            } catch (UriFormatException ex) {
-                // .NET Framework can't escape a request this long; dropping it beats crashing the app from the async void save handler
-                UtilityHelper.CountlyLogging("[CountlyBase] AddUserDetailsRequest, user details too long to send, dropping them: " + ex.Message, LogLevel.ERROR);
-                return;
-            }
-
+            string request = await requestHelper.BuildRequest(requestParams);
             await AddRequest(request);
             NotifyContentTrigger(ContentTrigger.UserProperties(SentPropertyNames(userDetails)));
         }
@@ -1578,7 +1570,7 @@ namespace CountlySDK.CountlyCommon
             if (breadCrumb.Length > Countly.Instance.Configuration.MaxValueSize) {
                 UtilityHelper.CountlyLogging("[CountlyBase] AddBreadCrumb: Max allowed breadcrumb length is " + Countly.Instance.Configuration.MaxValueSize + ", the breadcrumb is cut", LogLevel.WARNING);
                 ModuleHealthCheck.Track("w202", "crashes");
-                validLog = breadCrumb.Substring(0, Countly.Instance.Configuration.MaxValueSize);
+                validLog = UtilityHelper.Cut(breadCrumb, Countly.Instance.Configuration.MaxValueSize);
             }
 
             if (Countly.Instance.CrashBreadcrumbs.Count >= Countly.Instance.Configuration.MaxBreadcrumbCount) {
@@ -2717,7 +2709,7 @@ namespace CountlySDK.CountlyCommon
             if (viewName.Length > Configuration.MaxKeyLength) {
                 UtilityHelper.CountlyLogging("[CountlyBase] RecordView : Max allowed key length is " + Configuration.MaxKeyLength, LogLevel.WARNING);
                 ModuleHealthCheck.Track("w201", "views");
-                viewName = viewName.Substring(0, Configuration.MaxKeyLength);
+                viewName = UtilityHelper.Cut(viewName, Configuration.MaxKeyLength);
             }
 
             Segmentation segm = CreateCustomViewSegmentation(segmentation);

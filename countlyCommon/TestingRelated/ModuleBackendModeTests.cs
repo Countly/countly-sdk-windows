@@ -446,6 +446,23 @@ namespace TestProject_common
 
         [Fact]
         /// <summary>
+        /// Backend mode does not cut texts, and .NET Framework escapes neither a text of 65,520 characters or more nor half of an emoji.
+        /// Validate that such a stack trace and error are in the request, with a replacement for the half
+        /// </summary>
+        public void RecordException_LongStackTraceAndHalfAnEmoji()
+        {
+            CountlyConfig cc = TestHelper.GetConfig();
+            cc.EnableBackendMode();
+            Countly.Instance.Init(cc).Wait();
+            string stackTrace = new string('x', 70000);
+
+            Countly.Instance.BackendMode().RecordException(TestHelper.v[0], "cut\uD83D", stackTrace, appKey: TestHelper.v[1]);
+
+            TestHelper.ValidateRequestInQueue(TestHelper.v[0], TestHelper.v[1], TestHelper.Dict("crash", TestHelper.Json("_name", "cut\uFFFD", "_nonfatal", true, "_error", stackTrace)));
+        }
+
+        [Fact]
+        /// <summary>
         /// "RecordException" with null and empty error
         /// Validate that an exception request is not generated after each call
         /// RQ size must increase 0 after each call

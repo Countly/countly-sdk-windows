@@ -144,6 +144,21 @@ namespace TestProject_common
         }
 
         [Fact]
+        /// <summary>An emoji counts as two characters, so a length limit can fall inside one. The emoji is left out then, because half of it can not be sent.</summary>
+        public async Task RecordView_LimitInsideAnEmoji_LeavesItOut()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                CountlyConfig cc = ConfigWithServer(server);
+                cc.MaxKeyLength = 5;
+                await Countly.Instance.Init(cc);
+
+                await Countly.Instance.RecordView("home😀s");
+
+                AssertViewStart((await WaitForSentViews(server, 1))[0], "home", "start", "1");
+            }
+        }
+
+        [Fact]
         /// <summary>A key that is truncated into a reserved key is ignored, also on a later view that has no "start" key.</summary>
         public async Task RecordViewWithSegmentation_KeyTruncatedToReservedKey_IsIgnored()
         {
