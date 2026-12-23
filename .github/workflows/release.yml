@@ -267,8 +267,8 @@ jobs:
           } >> "$GITHUB_OUTPUT"
       - name: Slack
         if: matrix.channel == 'Slack'
-        # Without a limit, an address that never answers holds the run for six hours.
-        timeout-minutes: 5
+        # The action tries again for five minutes, so a limit of five would cut off its last try.
+        timeout-minutes: 10
         uses: slackapi/slack-github-action@dcb1066f776dd043e64d0e8ba94ca15cc7e1875d # v4.0.0
         with:
           errors: true
@@ -284,6 +284,7 @@ jobs:
             }
       - name: Discord
         if: matrix.channel == 'Discord'
+        # Without a limit, an address that never answers holds the run for six hours.
         timeout-minutes: 5
         uses: sarisia/actions-status-discord@eb045afee445dc055c18d3d90bd0f244fd062708 # v1.16.0
         with:
