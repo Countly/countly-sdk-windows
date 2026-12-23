@@ -33,11 +33,7 @@ namespace CountlySDK.CountlyCommon.Helpers
         private static string CategoryList(string[] categories)
         {
             if (categories == null || categories.Length == 0) { return "[]"; }
-            string[] escaped = new string[categories.Length];
-            for (int i = 0; i < categories.Length; i++) {
-                escaped[i] = categories[i] == null ? "" : System.Uri.EscapeDataString(categories[i]);
-            }
-            return "[" + string.Join(", ", escaped) + "]";
+            return "[" + string.Join(", ", categories) + "]";
         }
     }
 }

@@ -161,11 +161,21 @@ namespace CountlySDK.CountlyCommon.Helpers
             foreach (KeyValuePair<string, object> item in queryParams) {
                 if (!string.IsNullOrEmpty(item.Key) && item.Value != null) {
                     requestStringBuilder.AppendFormat(requestStringBuilder.Length == 0 ? "{0}={1}" : "&{0}={1}", item.Key,
-                        Convert.ToString(item.Value));
+                        EscapeValue(item.Key, Convert.ToString(item.Value)));
                 }
             }
 
-            return UtilityHelper.EscapeText(requestStringBuilder.ToString(), Uri.EscapeUriString);
+            return requestStringBuilder.ToString();
+        }
+
+        /// <summary>
+        /// Escapes the value of a request parameter. A device ID keeps the form it was always sent in, without an escape for separators,
+        /// because the server takes a device ID in another form for a new user
+        /// </summary>
+        private static string EscapeValue(string key, string value)
+        {
+            bool isDeviceId = key == "device_id" || key == "old_device_id";
+            return isDeviceId ? UtilityHelper.EscapeText(value, Uri.EscapeUriString) : UtilityHelper.EncodeDataForURL(value);
         }
 
         /// <summary>
