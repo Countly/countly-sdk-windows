@@ -1997,7 +1997,12 @@ namespace CountlySDK.CountlyCommon
 
             if (moduleServerConfig != null) {
                 await moduleServerConfig.FetchServerConfig();
+                bool consentWasRequired = consentRequired;
                 consentRequired = Configuration.consentRequired;
+                if (consentRequired && !consentWasRequired && Configuration.givenConsent != null) {
+                    //the settings require consent from now on, so the consent of the config counts, as it does at the next start
+                    await SetConsentInternal(Configuration.givenConsent, ConsentChangedAction.Initialization);
+                }
                 TryAutoEnterContentZone();
             }
 

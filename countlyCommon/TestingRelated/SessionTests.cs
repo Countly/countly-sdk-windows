@@ -654,6 +654,25 @@ namespace TestProject_common
 
         [Fact]
         /// <summary>
+        /// When only the SDK behavior settings require consent, the consent given in the config counts from the first start on.
+        /// </summary>
+        public void ConsentRequiredBySettings_ConfigConsentCounts()
+        {
+            using (MockHttpServer server = new MockHttpServer(body => body.Contains("method=sc") ? "{\"v\":1,\"t\":1,\"c\":{\"cr\":true}}" : null)) {
+                Countly.Instance.Init(MockServerConfig(server, false, ConsentFeatures.Sessions)).Wait();
+                Assert.True(Countly.Instance.consentRequired);
+                Assert.False(Countly.Instance.IsConsentGiven(ConsentFeatures.Events));
+
+                Countly.Instance.SessionBegin().Wait();
+                Countly.Instance.SessionEnd().Wait();
+
+                Assert.Contains("\"sessions\":true", WaitForRequest(server, p => p.ContainsKey("consent"))["consent"]);
+                Assert.Equal(new List<string> { "begin", "end" }, SessionCalls(server));
+            }
+        }
+
+        [Fact]
+        /// <summary>
         /// A session-timer tick that lands after Halt must not throw: Halt nulls the modules while
         /// the old Configuration object (here with backend mode on) stays visible to the in-flight tick.
         /// </summary>
