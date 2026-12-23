@@ -45,7 +45,7 @@ namespace CountlySDK.CountlyCommon
         private int backoff = 0;
         private int consecutiveBackoff = 0;
         // the current series of backoffs, kept in memory only, so a restart starts a new one
-        private int backoffSeries = 0;
+        private int backoffSeries;
         private Dictionary<string, Dictionary<string, int>> methodUsage = new Dictionary<string, Dictionary<string, int>>();
         private Dictionary<string, int> logCodes = new Dictionary<string, int>();
 

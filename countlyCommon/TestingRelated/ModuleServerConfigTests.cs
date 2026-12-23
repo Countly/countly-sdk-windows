@@ -842,7 +842,7 @@ namespace TestProject_common
         public void Backoff_FailedRequest_NoPause()
         {
             bool fail = true;
-            using (MockHttpServer server = SlowServer(10, (body) => fail ? 500 : 200)) {
+            using (MockHttpServer server = SlowServer(10, _ => fail ? 500 : 200)) {
                 InitForBackoff(server, "{\"c\":{}}");
                 EnqueueNamed("r1", true);
 
@@ -964,8 +964,8 @@ namespace TestProject_common
         /// </summary>
         public void Backoff_SlowAnswerToOtherData_Pauses(string kind)
         {
-            using (MockHttpServer server = SlowServer(10, null, "slow_data")) {
-                InitForBackoff(server, "{\"c\":{}}", 1000, false);
+            using (MockHttpServer server = SlowServer(10, mark: "slow_data")) {
+                InitForBackoff(server, "{\"c\":{}}", autoSendUserDetails: false);
                 if (kind == "event") {
                     Countly.RecordEvent("slow_data").Wait();
                 } else if (kind == "crash") {
