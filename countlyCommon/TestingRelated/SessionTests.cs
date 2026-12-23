@@ -6,6 +6,7 @@ using System.Web;
 using CountlySDK;
 using CountlySDK.CountlyCommon.Entities;
 using CountlySDK.Entities;
+using Newtonsoft.Json.Linq;
 using Xunit;
 using static CountlySDK.CountlyCommon.CountlyBase;
 
@@ -358,6 +359,119 @@ namespace TestProject_common
 
                 Assert.Equal(new List<string> { "begin", "end", "begin", "end" }, SessionCalls(server));
                 Assert.Equal(0, Countly.Instance.moduleHealthCheck.LogCodeCount("w760"));
+            }
+        }
+
+        /// <summary>
+        /// Waits until the server received a request the condition accepts, and returns its parameters
+        /// </summary>
+        private static Dictionary<string, string> WaitForRequest(MockHttpServer server, Func<Dictionary<string, string>, bool> condition)
+        {
+            DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+            while (true) {
+                Dictionary<string, string> request = server.Requests.Select(r => r.Params).FirstOrDefault(condition);
+                if (request != null) {
+                    return request;
+                }
+                Assert.True(DateTime.UtcNow < deadline, "The server did not receive the request");
+                System.Threading.Thread.Sleep(20);
+            }
+        }
+
+        /// <summary>
+        /// Whether the request carries user details with the given text
+        /// </summary>
+        private static bool HasUserDetails(Dictionary<string, string> request, string text)
+        {
+            return request.ContainsKey("user_details") && request["user_details"].Contains(text);
+        }
+
+        [Fact]
+        /// <summary>
+        /// Without the sessions consent the session calls and the timer still send the pending user details.
+        /// </summary>
+        public void NoSessionsConsent_SessionCallsSendUserDetails()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.Init(MockServerConfig(server, true, ConsentFeatures.Users)).Wait();
+
+                Countly.UserDetails.Name = "John";
+                Countly.Instance.SessionBegin().Wait();
+                WaitForRequest(server, p => HasUserDetails(p, "John"));
+
+                Countly.UserDetails.Email = "john@example.com";
+                Countly.Instance.UpdateSessionInternal().Wait();
+                WaitForRequest(server, p => HasUserDetails(p, "john@example.com"));
+
+                Countly.UserDetails.Phone = "123";
+                Countly.Instance.SessionUpdate(10).Wait();
+                WaitForRequest(server, p => HasUserDetails(p, "123"));
+
+                Countly.UserDetails.Organization = "Org";
+                Countly.Instance.SessionEnd().Wait();
+                WaitForRequest(server, p => HasUserDetails(p, "Org"));
+
+                Assert.Empty(SessionCalls(server));
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// Without the sessions consent the timer sends a location removal, which is only queued when the app asks for it.
+        /// </summary>
+        public void NoSessionsConsent_TimerSendsQueuedRequests()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.Init(MockServerConfig(server, true, ConsentFeatures.Location)).Wait();
+                Countly.Instance.SessionBegin().Wait();
+                Countly.Instance.DisableLocation().Wait();
+                Assert.NotEmpty(Countly.Instance.StoredRequests);
+
+                Countly.Instance.UpdateSessionInternal().Wait();
+
+                Assert.Empty(Countly.Instance.StoredRequests);
+                WaitForRequest(server, p => p.ContainsKey("location"));
+                Assert.Empty(SessionCalls(server));
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// The health check counters of ignored session calls are kept for the next start.
+        /// </summary>
+        public void IgnoredSessionCalls_AreKeptForTheNextStart()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                CountlyConfig cc = MockServerConfig(server, false);
+                cc.healthCheckDisabled = false;
+                Countly.Instance.Init(cc).Wait();
+                Countly.Instance.SessionUpdate(10).Wait();
+                Countly.Instance.SessionEnd().Wait();
+                Countly.Instance.HaltInternal(false).Wait();
+
+                cc = MockServerConfig(server, false);
+                cc.healthCheckDisabled = false;
+                Countly.Instance.Init(cc).Wait();
+
+                Dictionary<string, string> healthCheck = WaitForRequest(server, p => p.ContainsKey("hc") && p["hc"].Contains("w760"));
+                Assert.Contains("\"w760\":2", healthCheck["hc"]);
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// The app run time of a crash report counts from init, also when no session began.
+        /// </summary>
+        public void CrashWithoutSession_RunTimeCountsFromInit()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.Init(MockServerConfig(server, true, ConsentFeatures.Crashes)).Wait();
+                Countly.Instance.SessionBegin().Wait();
+
+                Countly.RecordException("error").Wait();
+
+                string crash = WaitForRequest(server, p => p.ContainsKey("crash"))["crash"];
+                Assert.InRange(JObject.Parse(crash)["_run"].Value<long>(), 0, 60);
             }
         }
 

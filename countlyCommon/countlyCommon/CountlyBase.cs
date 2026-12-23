@@ -153,7 +153,7 @@ namespace CountlySDK.CountlyCommon
 
         internal readonly Queue<string> CrashBreadcrumbs = new Queue<string>();
 
-        // Start session timestamp
+        // When the SDK was initialized, the start of the app run time in crash reports
         protected DateTime startTime;
 
         // When the last session update was sent
@@ -165,6 +165,9 @@ namespace CountlySDK.CountlyCommon
 
         // True from a "begin session" request until its "end session" request
         private bool sessionRunning = false;
+
+        // True while the update timer runs
+        private bool updateTimerRunning = false;
 
         //holds device info
         internal Device DeviceData = new Device();
@@ -246,17 +249,13 @@ namespace CountlySDK.CountlyCommon
                 return;
             }
 
-            if (!sessionRunning) {
-                UtilityHelper.CountlyLogging("[CountlyBase] UpdateSessionInternal, no session is running, ignoring session update");
+            if (!sessionRunning || !SessionsCanBeTracked()) {
+                UtilityHelper.CountlyLogging("[CountlyBase] UpdateSessionInternal, no session to update, sending only the stored data");
+                await SendStoredData();
                 return;
             }
 
             moduleHealthCheck?.SaveState();
-
-            if (moduleServerConfig != null && !moduleServerConfig.GetSessionTrackingEnabled()) {
-                UtilityHelper.CountlyLogging("[CountlyBase] UpdateSessionInternal, session tracking disabled by server config, ignoring");
-                return;
-            }
 
             if (elapsedTime == null) {
                 moduleHealthCheck?.RecordUsage("sessions", "update:a");
@@ -282,6 +281,32 @@ namespace CountlySDK.CountlyCommon
             await Upload();
         }
 
+        /// <summary>
+        /// Starts the update timer, unless it runs already. It runs from the app's "SessionBegin" to its "SessionEnd",
+        /// also while no session is running: without the "sessions" consent it still sends the stored data.
+        /// </summary>
+        private void StartUpdateTimer()
+        {
+            lock (sync) {
+                if (updateTimerRunning) {
+                    return;
+                }
+                updateTimerRunning = true;
+            }
+            SessionTimerStart();
+        }
+
+        /// <summary>
+        /// Stops the update timer
+        /// </summary>
+        private void StopUpdateTimer()
+        {
+            lock (sync) {
+                updateTimerRunning = false;
+            }
+            SessionTimerStop();
+        }
+
         protected async Task EndSessionInternal()
         {
             if (Configuration.backendMode) {
@@ -289,12 +314,12 @@ namespace CountlySDK.CountlyCommon
                 return;
             }
 
+            moduleHealthCheck?.SaveState();
+
             if (!sessionRunning) {
                 UtilityHelper.CountlyLogging("[CountlyBase] EndSessionInternal, no session is running, ignoring session end");
                 return;
             }
-
-            moduleHealthCheck?.SaveState();
             UtilityHelper.CountlyLogging("[CountlyBase] EndSessionInternal'");
 
             if (moduleServerConfig != null && !moduleServerConfig.GetSessionTrackingEnabled()) {
@@ -307,7 +332,6 @@ namespace CountlySDK.CountlyCommon
             //report the duration of current view
             reportViewDuration();
 
-            SessionTimerStop();
             double elapsedTime = DateTime.Now.Subtract(lastSessionUpdateTime).TotalSeconds;
 
 
@@ -1465,7 +1489,7 @@ namespace CountlySDK.CountlyCommon
         internal async Task HaltInternal(bool clearStorage = true)
         {
             lock (sync) {
-                SessionTimerStop();
+                StopUpdateTimer();
 
                 TimedEvents.Clear();
                 Events?.Clear();
@@ -1922,6 +1946,8 @@ namespace CountlySDK.CountlyCommon
             moduleServerConfig.InitializeServerConfig(config);
             sessionUpdateInterval = Configuration.sessionUpdateInterval;
 
+            startTime = DateTime.Now;
+
             //consent related
             consentRequired = config.consentRequired;
             if (config.givenConsent != null) {
@@ -2010,6 +2036,7 @@ namespace CountlySDK.CountlyCommon
             if (SessionsCanBeTracked() && sessionRunning) {
                 UtilityHelper.CountlyLogging("[CountlyBase] SessionBegin, a session is already running, ignoring", LogLevel.WARNING);
                 ModuleHealthCheck.Track("w760", "sessions");
+                moduleHealthCheck?.SaveState();
                 return;
             }
             await SessionBeginInternal();
@@ -2046,9 +2073,11 @@ namespace CountlySDK.CountlyCommon
             }
 
             automaticSessionTrackingStarted = true;
+            StartUpdateTimer();
 
             if (!IsConsentGiven(ConsentFeatures.Sessions)) {
                 UtilityHelper.CountlyLogging("[CountlyBase] SessionBegin, no consent for sessions, the session begins once it is given");
+                await SendStoredData();
                 return;
             }
 
@@ -2058,9 +2087,7 @@ namespace CountlySDK.CountlyCommon
             }
 
             sessionRunning = true;
-            startTime = DateTime.Now;
-            lastSessionUpdateTime = startTime;
-            SessionTimerStart();
+            lastSessionUpdateTime = DateTime.Now;
             InformSessionEvent();
 
             Metrics metrics = GetSessionMetrics();
@@ -2079,6 +2106,19 @@ namespace CountlySDK.CountlyCommon
             await AddRequest(request);
             await Upload();
             NotifyContentTrigger(ContentTrigger.Of(ContentTriggers.KeySession));
+        }
+
+        /// <summary>
+        /// Does what a session call does besides its session request: keeps the health check counters, saves the pending user
+        /// details and sends the stored data
+        /// </summary>
+        private async Task SendStoredData()
+        {
+            moduleHealthCheck?.SaveState();
+            if (Configuration.autoSendUserDetails) {
+                UserDetails.Save();
+            }
+            await Upload();
         }
 
         /// <summary>
@@ -2109,7 +2149,6 @@ namespace CountlySDK.CountlyCommon
             if (SessionsCanBeTracked() && !sessionRunning) {
                 UtilityHelper.CountlyLogging("[CountlyBase] SessionUpdate, no session is running, ignoring", LogLevel.WARNING);
                 ModuleHealthCheck.Track("w760", "sessions");
-                return;
             }
             await UpdateSessionInternal(elapsedTimeSeconds);
         }
@@ -2134,6 +2173,7 @@ namespace CountlySDK.CountlyCommon
 
             moduleHealthCheck?.RecordUsage("sessions", "end");
             automaticSessionTrackingStarted = false;
+            StopUpdateTimer();
             if (!sessionRunning) {
                 //the running view still ends here, otherwise only the next view would report its duration
                 reportViewDuration();
@@ -2144,6 +2184,7 @@ namespace CountlySDK.CountlyCommon
                     UtilityHelper.CountlyLogging("[CountlyBase] SessionEnd, no session is running, ignoring", LogLevel.WARNING);
                     ModuleHealthCheck.Track("w760", "sessions");
                 }
+                await SendStoredData();
                 return;
             }
             await EndSessionInternal();
