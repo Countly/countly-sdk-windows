@@ -99,11 +99,18 @@ class SourcesTest(unittest.TestCase):
         self.assertEqual(clip_notes("* Added a long line without an end.", 30, "...\nmore"), "* Added a long line\n...\nmore")
         self.assertEqual(clip_notes("New:\nAdded a long line without an end.", 30, "...\nmore"), "New:\nAdded a long\n...\nmore")
 
-    def test_clipped_notes_never_end_inside_a_code_block(self):
-        """A code block that crosses the cut is left out as a whole, and one that ends before the cut stays."""
-        notes = "* Added a:\n  ```xml\n  <a/>\n  <b/>\n  ```\n* Fixed b.\n* Fixed c."
-        self.assertEqual(clip_notes(notes, 40, "...\nmore"), "* Added a:\n...\nmore")
-        self.assertEqual(clip_notes(notes, 50, "...\nmore"), "* Added a:\n  ```xml\n  <a/>\n  <b/>\n  ```\n...\nmore")
+    def test_a_code_block_that_crosses_the_cut_is_left_out(self):
+        """The block goes together with the line it starts on, and one that ends before the cut stays."""
+        block = "  ```xml\n  <a/>\n  <b/>\n  ```"
+        self.assertEqual(clip_notes(f"* Added a long line:\n{block}\n* Fixed b.", 45, "...\nmore"), "* Added a long line:\n...\nmore")
+        self.assertEqual(clip_notes(f"* Added a long line.\n* ```xml\n  <a/>\n  <b/>\n  ```\n* Fixed b.", 45, "...\nmore"), "* Added a long line.\n...\nmore")
+        self.assertEqual(clip_notes(f"* Added a:\n{block}\n* Fixed b.\n* Fixed c.", 50, "...\nmore"), f"* Added a:\n{block}\n...\nmore")
+
+    def test_a_code_block_never_costs_more_than_half_of_the_notes(self):
+        """A block that starts early is cut inside, and a snippet that ends on its own line is no open block."""
+        lines = "  line\n" * 20
+        self.assertEqual(clip_notes(f"* A:\n  ```\n{lines}  ```", 60, "...\nmore"), "* A:\n  ```\n" + "  line\n" * 5 + "...\nmore")
+        self.assertEqual(clip_notes(f"* A:\n  ```make```\n{lines}", 60, "...\nmore"), "* A:\n  ```make```\n" + "  line\n" * 4 + "...\nmore")
 
     def test_a_long_word_is_cut_at_the_limit(self):
         """A line without a blank to cut at fills the limit exactly."""
