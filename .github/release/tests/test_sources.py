@@ -75,6 +75,11 @@ class SourcesTest(unittest.TestCase):
         self.assertEqual(changelog_section(text, "26.9.0"), "* Example:\n```\n## not a heading\n```\n* Last.\n")
         self.assertIsNone(changelog_section(text, "26.7.0"))
 
+    def test_a_section_with_a_snippet_on_one_line_or_a_block_on_a_bullet_ends_at_the_next_heading(self):
+        """Only a line that leaves its code block open or closes one counts, wherever the backticks stand in it."""
+        self.assertEqual(changelog_section("## 26.9.0\n* Run:\n```make```\n## 26.8.0\n* Old.\n", "26.9.0"), "* Run:\n```make```\n")
+        self.assertEqual(changelog_section("## 26.9.0\n* ```markdown\n## No release\n  ```\n## 26.8.0\n* Old.\n", "26.9.0"), "* ```markdown\n## No release\n  ```\n")
+
     def test_notes_that_fit_are_not_clipped(self):
         """Notes exactly as long as the limit come back unchanged, without the tail."""
         notes = "* Added a.\n\n* Fixed b."

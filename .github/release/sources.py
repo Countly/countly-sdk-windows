@@ -96,7 +96,7 @@ def changelog_section(text, heading):
     section = []
     fenced = False
     for line in lines[start + 1:]:
-        if line.lstrip().startswith("```"):
+        if line.count("```") % 2:
             fenced = not fenced
         elif not fenced and line.startswith("## "):
             break
