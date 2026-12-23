@@ -560,6 +560,48 @@ namespace TestProject_common
 
         [Fact]
         /// <summary>
+        /// A session that runs when the SDK behavior settings turn session tracking off still ends, and the next one begins
+        /// once they turn it on again.
+        /// </summary>
+        public void SessionTrackingTurnedOff_RunningSessionStillEnds()
+        {
+            string settings = "{\"v\":1,\"t\":1,\"c\":{}}";
+            using (MockHttpServer server = new MockHttpServer(body => body.Contains("method=sc") ? settings : null)) {
+                Countly.Instance.Init(MockServerConfig(server, false)).Wait();
+                Countly.Instance.SessionBegin().Wait();
+
+                settings = "{\"v\":1,\"t\":2,\"c\":{\"st\":false}}";
+                Countly.Instance.moduleServerConfig.FetchServerConfig().Wait();
+                Countly.Instance.SessionUpdate(10).Wait();
+                Countly.Instance.SessionEnd().Wait();
+                Countly.Instance.SessionBegin().Wait();
+                Assert.Equal(new List<string> { "begin", "end" }, SessionCalls(server));
+
+                settings = "{\"v\":1,\"t\":3,\"c\":{\"st\":true}}";
+                Countly.Instance.moduleServerConfig.FetchServerConfig().Wait();
+                Countly.Instance.SessionBegin().Wait();
+                Assert.Equal(new List<string> { "begin", "end", "begin" }, SessionCalls(server));
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// "SessionEnd" without a session is counted as w760 also while session tracking is off, since it needs only the consent.
+        /// </summary>
+        public void SessionTrackingOff_SessionEndWithoutSessionIsCounted()
+        {
+            using (MockHttpServer server = new MockHttpServer(body => body.Contains("method=sc") ? "{\"v\":1,\"t\":1,\"c\":{\"st\":false}}" : null)) {
+                Countly.Instance.Init(MockServerConfig(server, false)).Wait();
+
+                Countly.Instance.SessionEnd().Wait();
+
+                Assert.Empty(SessionCalls(server));
+                Assert.Equal(1, Countly.Instance.moduleHealthCheck.LogCodeCount("w760"));
+            }
+        }
+
+        [Fact]
+        /// <summary>
         /// A session-timer tick that lands after Halt must not throw: Halt nulls the modules while
         /// the old Configuration object (here with backend mode on) stays visible to the in-flight tick.
         /// </summary>

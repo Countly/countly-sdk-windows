@@ -3,6 +3,7 @@
 * "SessionBegin" while a session is running is now ignored instead of sending another begin_session. It, and "SessionUpdate" or "SessionEnd" without a running session, now log a warning and are counted in the SDK health check.
 * Mitigated an issue where the app run time in a crash report was wrong when the app had not begun a session.
 * Mitigated an issue where events that could not be sent before a device ID change without merge, and user details set while no session was running, were sent with the new device ID.
+* Mitigated an issue where a running session was not ended when the SDK behavior settings had turned session tracking off.
 * Mitigated an issue where a content zone interval of 15 seconds, set with "ContentZoneTimerInterval" or in SDK behavior settings, was ignored. 15 seconds is the smallest valid interval.
 * Mitigated an issue where events sent by content were recorded without their duration, which left the average visible time of in-app messages and the average completion time of surveys empty.
 

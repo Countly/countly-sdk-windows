@@ -326,11 +326,6 @@ namespace CountlySDK.CountlyCommon
             }
             UtilityHelper.CountlyLogging("[CountlyBase] EndSessionInternal'");
 
-            if (moduleServerConfig != null && !moduleServerConfig.GetSessionTrackingEnabled()) {
-                UtilityHelper.CountlyLogging("[CountlyBase] EndSessionInternal, session tracking disabled by server config, ignoring");
-                return;
-            }
-
             sessionRunning = false;
 
             //report the duration of current view
@@ -2189,7 +2184,7 @@ namespace CountlySDK.CountlyCommon
                 //reportViewDuration forgets the view only after its upload, so a second call would end it again
                 lastView = null;
                 lastViewStart = 0;
-                if (SessionsCanBeTracked() && userChangesInProgress == 0) {
+                if (IsConsentGiven(ConsentFeatures.Sessions) && userChangesInProgress == 0) {
                     UtilityHelper.CountlyLogging("[CountlyBase] SessionEnd, no session is running, ignoring", LogLevel.WARNING);
                     ModuleHealthCheck.Track("w760", "sessions");
                 }
