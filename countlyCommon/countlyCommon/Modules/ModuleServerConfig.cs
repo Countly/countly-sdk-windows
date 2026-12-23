@@ -511,6 +511,9 @@ namespace CountlySDK.CountlyCommon
 
             MergeAndPersist(env);
             ApplyEffectiveConfig();
+            if (!GetBackoffEnabled()) {
+                Countly.Instance.EndBackoff();
+            }
             return true;
         }
 

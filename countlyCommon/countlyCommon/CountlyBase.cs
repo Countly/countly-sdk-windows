@@ -534,6 +534,19 @@ namespace CountlySDK.CountlyCommon
         }
 
         /// <summary>
+        /// Ends a running pause of the request queue, because its reason is gone, and sends the queue
+        /// </summary>
+        internal void EndBackoff()
+        {
+            if (!requestBackoff.IsPaused()) {
+                return;
+            }
+            UtilityHelper.CountlyLogging("[CountlyBase] EndBackoff, the pause of the request queue ends early");
+            requestBackoff.Stop();
+            _ = Upload();
+        }
+
+        /// <summary>
         /// Sends the queue again once a pause of the request queue has ended by itself
         /// </summary>
         private void OnBackoffEnded()

@@ -1435,5 +1435,34 @@ namespace TestProject_common
                 Assert.True(Countly.Instance.requestBackoff.IsPaused());
             }
         }
+
+        [Theory]
+        [InlineData("false", false)]
+        [InlineData("true", true)]
+        /// <summary>Settings that turn the backoff off end a running pause and send the queue, others leave the pause.</summary>
+        public void Backoff_TurnedOffDuringAPause_EndsIt(string fetchedBom, bool staysPaused)
+        {
+            string bom = "true";
+            using (MockHttpServer server = new MockHttpServer(body => {
+                if (body.Contains("method=sc")) { return "{\"v\":1,\"t\":1,\"c\":{\"bom\":" + bom + "}}"; }
+                if (body.Contains("slow=1")) { Interlocked.Add(ref backoffNowMs, 10000); }
+                return null;
+            })) {
+                Countly.Instance.requestBackoff.clockMs = () => Interlocked.Read(ref backoffNowMs);
+                CountlyConfig cc = TestHelper.GetConfig();
+                cc.serverUrl = server.Url;
+                Countly.Instance.Init(cc).Wait();
+                EnqueueNamed("r1", true);
+                EnqueueNamed("r2", false);
+                Countly.Instance.Upload().Wait();
+                Assert.True(Countly.Instance.requestBackoff.IsPaused());
+
+                bom = fetchedBom;
+                Countly.Instance.moduleServerConfig.FetchServerConfig().Wait();
+                WaitUpTo15Seconds(() => staysPaused || SentNames(server).Count == 2);
+                Assert.Equal(staysPaused, Countly.Instance.requestBackoff.IsPaused());
+                Assert.Equal(staysPaused ? new List<string> { "r1" } : new List<string> { "r1", "r2" }, SentNames(server));
+            }
+        }
     }
 }
