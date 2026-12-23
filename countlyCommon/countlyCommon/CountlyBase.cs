@@ -125,6 +125,8 @@ namespace CountlySDK.CountlyCommon
         private string ownerInFlight = null;
         // backend mode: the app asked to send its queue, so no pause starts until the queue is empty or a request fails
         private bool sendingToTheEnd = false;
+        // the SDK behavior settings are fetched for the new device ID once its merge request is sent
+        private bool fetchSettingsAfterMerge = false;
 
         private static CountlyUserDetails userDetails;
         // User details info
@@ -440,6 +442,7 @@ namespace CountlySDK.CountlyCommon
                 RequestResult requestResult = await Api.Instance.SendStoredRequest(ServerUrl, sr, GetRemainingRequestCount());
 
                 if (requestResult != null && requestResult.IsSuccess()) {
+                    bool fetchSettings;
                     //if it's a successful or bad request, remove it from the queue
                     lock (sync) {
                         uploadInProgress = false;
@@ -456,6 +459,11 @@ namespace CountlySDK.CountlyCommon
                         }
 
                         StartBackoffIfSlow(requestResult, sr.Request);
+                        fetchSettings = fetchSettingsAfterMerge && !MergeRequestWaits();
+                        fetchSettingsAfterMerge = fetchSettingsAfterMerge && !fetchSettings;
+                    }
+                    if (fetchSettings) {
+                        _ = moduleServerConfig?.FetchServerConfig();
                     }
                     return true;
                 } else {
@@ -470,6 +478,17 @@ namespace CountlySDK.CountlyCommon
                 lock (sync) { uploadInProgress = false; }
                 return true;
             }
+        }
+
+        /// <summary>
+        /// Tells whether a device ID change with merge is not sent yet; called with sync held. Until it is, only stored
+        /// requests are sent: with anything else under the new device ID the server would create the new user first, and the
+        /// merge would then join two users instead of moving one.
+        /// </summary>
+        /// <returns>true while a merge request is in the queue</returns>
+        private bool MergeRequestWaits()
+        {
+            return StoredRequests.Any(request => request.IdMerge);
         }
 
         /// <summary>
@@ -572,7 +591,7 @@ namespace CountlySDK.CountlyCommon
             SessionEvent sessionEvent = null;
 
             lock (sync) {
-                if (uploadInProgress) {
+                if (uploadInProgress || MergeRequestWaits()) {
                     return true;
                 }
                 if (IsHeldBack("UploadSessions", Sessions.Count)) {
@@ -1018,7 +1037,7 @@ namespace CountlySDK.CountlyCommon
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'UploadEvents'");
             lock (sync) {
                 // Allow uploading in one thread only
-                if (uploadInProgress) {
+                if (uploadInProgress || MergeRequestWaits()) {
                     return true;
                 }
                 if (IsHeldBack("UploadEvents", Events.Count)) {
@@ -1247,7 +1266,7 @@ namespace CountlySDK.CountlyCommon
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'UploadExceptions'");
             lock (sync) {
                 // Allow uploading in one thread only
-                if (uploadInProgress) {
+                if (uploadInProgress || MergeRequestWaits()) {
                     return true;
                 }
                 if (IsHeldBack("UploadExceptions", Exceptions.Count)) {
@@ -1342,7 +1361,7 @@ namespace CountlySDK.CountlyCommon
                 }
 
                 // Allow uploading in one thread only
-                if (uploadInProgress) {
+                if (uploadInProgress || MergeRequestWaits()) {
                     return true;
                 }
                 if (IsHeldBack("UploadUserDetails", 1)) {
@@ -1645,6 +1664,7 @@ namespace CountlySDK.CountlyCommon
                 ownerInFlight = null;
                 userDetailsInFlight = false;
                 sendingToTheEnd = false;
+                fetchSettingsAfterMerge = false;
 
                 //clear session things
                 startTime = new DateTime();
@@ -2343,6 +2363,14 @@ namespace CountlySDK.CountlyCommon
                 //add the request to queue and upload it
                 await AddRequest(request, true);
                 await Upload();
+            }
+
+            lock (sync) {
+                // a merge request that could not be sent yet goes first, see 'MergeRequestWaits'
+                fetchSettingsAfterMerge = MergeRequestWaits();
+                if (fetchSettingsAfterMerge) {
+                    return;
+                }
             }
 
             if (moduleServerConfig != null) { await moduleServerConfig.FetchServerConfig(); }
