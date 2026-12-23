@@ -1398,5 +1398,42 @@ namespace TestProject_common
                 Assert.Contains(server.Requests, r => r.Path.StartsWith("/o/sdk/content"));
             }
         }
+
+        [Fact]
+        /// <summary>
+        /// Backend mode keeps the queue only in memory, so the call an app makes before it ends sends all of it: it ends a
+        /// running pause, and slow answers start no new one until the queue is empty.
+        /// </summary>
+        public void Backoff_BackendMode_AttemptToSendStoredRequests_SendsTheWholeQueue()
+        {
+            using (MockHttpServer server = SlowServer(10)) {
+                Countly.Instance.requestBackoff.clockMs = () => Interlocked.Read(ref backoffNowMs);
+                CountlyConfig cc = TestHelper.GetConfig();
+                cc.serverUrl = server.Url;
+                cc.EnableBackendMode();
+                cc.DisableSDKBehaviorSettingsUpdates();
+                Countly.Instance.Init(cc).Wait();
+
+                BackendMode backendMode = Countly.Instance.BackendMode();
+                backendMode.RecordDirectRequest("user", new Dictionary<string, string> { { "name", "r1" }, { "slow", "1" } });
+                WaitUpTo15Seconds(() => Countly.Instance.requestBackoff.IsPaused() && !Countly.Instance.uploadInProgress);
+                foreach (string name in new[] { "r2", "r3", "r4" }) {
+                    backendMode.RecordDirectRequest("user", new Dictionary<string, string> { { "name", name }, { "slow", "1" } });
+                }
+                backendMode.RecordEvent("user", TestHelper.APP_KEY, "pooled_event");
+                Assert.Equal(new List<string> { "r1" }, SentNames(server));
+
+                Countly.Instance.AttemptToSendStoredRequests().Wait();
+                WaitUpTo15Seconds(() => Countly.Instance.StoredRequests.Count == 0 && !Countly.Instance.uploadInProgress);
+                Assert.Equal(new List<string> { "r1", "r2", "r3", "r4" }, SentNames(server));
+                Assert.Contains(server.Requests, r => r.Body.Contains("pooled_event"));
+                Assert.False(Countly.Instance.requestBackoff.IsPaused());
+                Assert.Equal(1, Countly.Instance.moduleHealthCheck.Snapshot().bom);
+
+                backendMode.RecordDirectRequest("user", new Dictionary<string, string> { { "name", "r5" }, { "slow", "1" } });
+                WaitUpTo15Seconds(() => Countly.Instance.requestBackoff.IsPaused());
+                Assert.True(Countly.Instance.requestBackoff.IsPaused());
+            }
+        }
     }
 }

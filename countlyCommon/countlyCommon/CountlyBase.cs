@@ -123,6 +123,8 @@ namespace CountlySDK.CountlyCommon
         private bool userDetailsInFlight = false;
         // a request without data, with the app key and the device ID of what is being sent; set when one of them changes meanwhile
         private string ownerInFlight = null;
+        // backend mode: the app asked to send its queue, so no pause starts until the queue is empty or a request fails
+        private bool sendingToTheEnd = false;
 
         private static CountlyUserDetails userDetails;
         // User details info
@@ -458,7 +460,10 @@ namespace CountlySDK.CountlyCommon
                     return true;
                 } else {
                     ReportFailedQueuedRequest(requestResult);
-                    lock (sync) { uploadInProgress = false; }
+                    lock (sync) {
+                        uploadInProgress = false;
+                        sendingToTheEnd = false;
+                    }
                     return false;
                 }
             } else {
@@ -494,6 +499,9 @@ namespace CountlySDK.CountlyCommon
         {
             ModuleServerConfig serverConfig = moduleServerConfig;
             ModuleHealthCheck healthCheck = moduleHealthCheck;
+            int remaining = GetWaitingRequestCount();
+            bool pauseAllowed = !sendingToTheEnd;
+            sendingToTheEnd = sendingToTheEnd && remaining > 0;
             if (serverConfig == null || !serverConfig.GetBackoffEnabled()) {
                 return;
             }
@@ -503,7 +511,11 @@ namespace CountlySDK.CountlyCommon
                 return;
             }
 
-            int remaining = GetWaitingRequestCount();
+            if (!pauseAllowed) {
+                UtilityHelper.CountlyLogging("[CountlyBase] StartBackoffIfSlow, slow answer, but the app asked to send the whole queue, so sending goes on");
+                return;
+            }
+
             if (remaining > Configuration.RequestQueueMaxSize * serverConfig.GetBackoffQueuePercentage()) {
                 UtilityHelper.CountlyLogging("[CountlyBase] StartBackoffIfSlow, slow answer, but [" + remaining + "] requests are waiting, so sending goes on");
                 return;
@@ -1614,6 +1626,7 @@ namespace CountlySDK.CountlyCommon
                 uploadInProgress = false;
                 ownerInFlight = null;
                 userDetailsInFlight = false;
+                sendingToTheEnd = false;
 
                 //clear session things
                 startTime = new DateTime();
@@ -2490,7 +2503,9 @@ namespace CountlySDK.CountlyCommon
 
         /// <summary>
         /// Starts sending the stored requests, events and crash reports right away, without waiting for the next session
-        /// update. Nothing is sent while the SDK behavior settings turn networking off.
+        /// update. Nothing is sent while the SDK behavior settings turn networking off, or during a pause after a slow
+        /// server answer. In backend mode a pause ends and none starts until the queue is sent: the queue is only in memory,
+        /// so an app calls this before it ends.
         /// </summary>
         public async Task AttemptToSendStoredRequests()
         {
@@ -2499,7 +2514,9 @@ namespace CountlySDK.CountlyCommon
             }
 
             if (Configuration.backendMode) {
+                requestBackoff.Stop();
                 moduleBackendMode?.OnTimer();
+                lock (sync) { sendingToTheEnd = StoredRequests.Count > 0; }
             }
             await Upload();
         }
