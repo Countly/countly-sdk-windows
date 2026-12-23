@@ -112,6 +112,19 @@ class ReleaseCliTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((values["discord_notes"], values["slack_notes"]), ("* Added a.", "* Added a."))
 
+    def test_a_package_without_a_changelog_is_left_to_the_github_release_text(self):
+        """The changelog of a package is optional, so the notes step passes without one."""
+        write_core(self.root, "26.9.0", "## 26.9.0\n* Added a.\n")
+        script = self.script
+        path = script.parent / "config.json"
+        config = json.loads(path.read_text(encoding="utf-8"))
+        for package in config["packages"].values():
+            package.pop("changelog", None)
+        path.write_text(json.dumps(config), encoding="utf-8")
+        result, values = self.run_notes("26.9.0")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(values, {"changelog_url": CHANGELOG_URL.format(tag="26.9.0", changelog="")})
+
     def test_without_a_changelog_section_the_notes_step_warns_and_writes_only_the_changelog_link(self):
         """An empty section, a missing heading or a missing changelog leave the announcement to the GitHub release text."""
         cases = {"empty-section": "## 26.9.0\n\n## 26.8.0\n* Old.\n", "no-heading": "## 26.8.0\n* Old.\n", "no-changelog": None}
