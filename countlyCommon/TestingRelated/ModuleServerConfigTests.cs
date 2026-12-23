@@ -1573,5 +1573,24 @@ namespace TestProject_common
                 Assert.Equal(1, Countly.Instance.moduleHealthCheck.LogCodeCount("w320"));
             }
         }
+
+        [Fact]
+        /// <summary>The start of a pause is logged once, as a warning.</summary>
+        public void Backoff_IsLoggedAsAWarning()
+        {
+            using (MockHttpServer server = SlowServer(10)) {
+                InitForBackoff(server, "{\"c\":{}}");
+                List<CountlyBase.LogLevel> levels = new List<CountlyBase.LogLevel>();
+                UtilityHelper.LogListenerHook = (line, level) => {
+                    if (line.Contains("pausing the request queue")) {
+                        levels.Add(level);
+                    }
+                };
+                EnqueueNamed("r1", true);
+                EnqueueNamed("r2", false);
+                Countly.Instance.Upload().Wait();
+                Assert.Equal(new List<CountlyBase.LogLevel> { CountlyBase.LogLevel.WARNING }, levels);
+            }
+        }
     }
 }

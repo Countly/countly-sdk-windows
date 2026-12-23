@@ -552,7 +552,7 @@ namespace CountlySDK.CountlyCommon
             }
 
             int durationSeconds = serverConfig.GetBackoffDurationSeconds();
-            UtilityHelper.CountlyLogging("[CountlyBase] StartBackoffIfSlow, the server answered in [" + answer.answerMs + "] ms, pausing the request queue for [" + durationSeconds + "] seconds");
+            UtilityHelper.CountlyLogging("[CountlyBase] StartBackoffIfSlow, the server answered in [" + answer.answerMs + "] ms, pausing the request queue for [" + durationSeconds + "] seconds", LogLevel.WARNING);
             requestBackoff.Start(durationSeconds, OnBackoffEnded);
             healthCheck?.LogBackoff();
         }
