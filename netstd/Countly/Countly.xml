@@ -1674,6 +1674,12 @@
             <param name="queryParams"></param>
             <returns></returns>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.Helpers.RequestHelper.EscapeValue(System.String,System.String)">
+            <summary>
+            Escapes the value of a request parameter. A device ID keeps the form it was always sent in, without an escape for separators,
+            because the server takes a device ID in another form for a new user
+            </summary>
+        </member>
         <member name="F:CountlySDK.CountlyCommon.Helpers.RequestHelper.JsonSettings">
             <summary>
             Serializer settings of request json, null values are ignored

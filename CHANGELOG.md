@@ -3,6 +3,7 @@
 * Mitigated an issue where events sent by content were recorded without their duration, which left the average visible time of in-app messages and the average completion time of surveys empty.
 * Mitigated an issue where a text cut at a length limit could end with half of an emoji. On .NET Framework, recording it threw an exception, and no more data was sent until the next start. Such an emoji is now left out, and half of one in a text from the app is replaced.
 * Mitigated an issue where, on .NET Framework, data of 65,520 characters or more could not be sent. Recording such an event or crash threw an exception, such user details were dropped, and in backend mode the app crashed.
+* Mitigated an issue where an "&" or a "+" in a value damaged the request. With an "&" in a user detail, such as a picture URL with two parameters, all user details of that request were lost, and a "+" arrived as a space.
 
 ## 26.12.0
 * Added content triggers. While the content zone is entered, an event, view, session, user property, recorded exception or consent change that starts a journey or campaign with content now requests that content immediately. Turn them off with "DisableAutoContentTriggers()" on the config.
