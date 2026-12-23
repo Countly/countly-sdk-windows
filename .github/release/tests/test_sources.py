@@ -99,6 +99,12 @@ class SourcesTest(unittest.TestCase):
         self.assertEqual(clip_notes("* Added a long line without an end.", 30, "...\nmore"), "* Added a long line\n...\nmore")
         self.assertEqual(clip_notes("New:\nAdded a long line without an end.", 30, "...\nmore"), "New:\nAdded a long\n...\nmore")
 
+    def test_clipped_notes_never_end_inside_a_code_block(self):
+        """A code block that crosses the cut is left out as a whole, and one that ends before the cut stays."""
+        notes = "* Added a:\n  ```xml\n  <a/>\n  <b/>\n  ```\n* Fixed b.\n* Fixed c."
+        self.assertEqual(clip_notes(notes, 40, "...\nmore"), "* Added a:\n...\nmore")
+        self.assertEqual(clip_notes(notes, 50, "...\nmore"), "* Added a:\n  ```xml\n  <a/>\n  <b/>\n  ```\n...\nmore")
+
     def test_a_long_word_is_cut_at_the_limit(self):
         """A line without a blank to cut at fills the limit exactly."""
         clipped = clip_notes("* " + "a" * 40 + "\n* Fixed b.", 30, "...\nmore")

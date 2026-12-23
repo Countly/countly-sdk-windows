@@ -69,7 +69,8 @@ def release_notes(repo_root, plan, config):
 
 def clip_notes(notes, limit, tail):
     """The notes cut to fit in limit characters together with tail, which then ends them; notes that fit are returned
-    unchanged. They are cut after a whole line, or after a word when that would leave more than half of the room empty."""
+    unchanged. They are cut after a whole line, or after a word when that would leave more than half of the room empty,
+    and before a code block that would stay open, as the block would swallow the tail."""
     if len(notes) <= limit:
         return notes
     room = limit - len(tail) - 1
@@ -78,6 +79,9 @@ def clip_notes(notes, limit, tail):
         cut = notes.rfind(" ", room // 2, room + 1)
     if cut < 0:
         cut = room
+    fences = [match.start() for match in re.finditer(r"^[ \t]*```", notes[:cut], re.MULTILINE)]
+    if len(fences) % 2:
+        cut = fences[-1]
     return f"{notes[:cut].rstrip()}\n{tail}"
 
 
