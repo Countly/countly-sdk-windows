@@ -94,6 +94,13 @@ class SourcesTest(unittest.TestCase):
         notes = "* Added a.\n\n* Fixed c.\n* Fixed d."
         self.assertEqual(clip_notes(notes, 25, "...\nmore"), "* Added a.\n...\nmore")
 
-    def test_a_first_line_longer_than_the_limit_leaves_only_the_tail(self):
-        """When not even the first line fits, the clipped notes are the tail alone, with no blank line above it."""
-        self.assertEqual(clip_notes("* " + "a" * 40 + "\n* Fixed b.", 30, "...\nmore"), "...\nmore")
+    def test_a_line_longer_than_the_limit_is_cut_after_a_word(self):
+        """A line that cannot fit is cut inside, also after a short first line, so the notes never shrink to the tail."""
+        self.assertEqual(clip_notes("* Added a long line without an end.", 30, "...\nmore"), "* Added a long line\n...\nmore")
+        self.assertEqual(clip_notes("New:\nAdded a long line without an end.", 30, "...\nmore"), "New:\nAdded a long\n...\nmore")
+
+    def test_a_long_word_is_cut_at_the_limit(self):
+        """A line without a blank to cut at fills the limit exactly."""
+        clipped = clip_notes("* " + "a" * 40 + "\n* Fixed b.", 30, "...\nmore")
+        self.assertEqual(clipped, "* " + "a" * 19 + "\n...\nmore")
+        self.assertEqual(len(clipped), 30)
