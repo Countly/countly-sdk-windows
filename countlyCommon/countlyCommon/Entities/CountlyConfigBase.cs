@@ -201,8 +201,8 @@ namespace CountlySDK.CountlyCommon.Entities
 
         /// <summary>
         /// Sets maximum size of the request queue, default value is 1000
-        /// The queue is cut to this size only in backend mode. In both modes, a slow server answer pauses sending only while
-        /// the queue is not fuller than a share of this size
+        /// The queue is cut to this size only in backend mode. In both modes, a slow server answer starts a pause only when at
+        /// most a share of this size waits at that moment; a pause that has started goes on while the queue fills up
         /// </summary>
         /// <param name="requestQueueMaxSize">new request queue size</param> 
         /// <returns>Config for the call chaining</returns>

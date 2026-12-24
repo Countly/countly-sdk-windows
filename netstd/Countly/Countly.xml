@@ -694,11 +694,19 @@
             <param name="waiting">how much waits for the upload method, 0 when it has nothing to send</param>
             <returns>true while the pause holds it back</returns>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.OnRequestSent(CountlySDK.CountlyCommon.Server.Responses.RequestResult,System.String)">
+            <summary>
+            Counts a request that was sent from the queues, and pauses them when its answer was slow. Called with sync held,
+            so no other upload sends before the pause starts.
+            </summary>
+            <param name="answer">the answer of the request</param>
+            <param name="storedRequest">the text of the request when it came from storage, so it can be old. Null when it was built right before it was sent</param>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.StartBackoffIfSlow(CountlySDK.CountlyCommon.Server.Responses.RequestResult,System.String)">
             <summary>
             Pauses the request queue after a request with recorded data succeeded, when its answer was slow, few requests
             are left in the queue and the request is recent. A request answered in time ends the current series of
-            backoffs. Called with sync held, so no other upload sends before the pause starts.
+            backoffs. Called with sync held.
             </summary>
             <param name="answer">the answer of the request</param>
             <param name="storedRequest">the text of the request when it came from storage, so it can be old. Null when it was built right before it was sent</param>
@@ -1033,6 +1041,11 @@
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.IsRequestTooOld(System.String,System.Int64)">
             <summary>Reads the 'timestamp' parameter (unix ms) out of a request string; unparsable requests are kept.</summary>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.SessionUpdateIntervalMs">
+            <summary>
+            The time between two session updates in milliseconds, cut to the longest one a session timer can hold, about 24 days
+            </summary>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.OnInitComplete">
             <summary>
             Run session startup logic and start timer with the specified interval
@@ -1162,32 +1175,38 @@
             <param name="appKey">app key to set</param>
             <returns>the request with the app key</returns>
         </member>
-        <member name="M:CountlySDK.CountlyCommon.CountlyBase.KeepOwnerInFlight">
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.CurrentOwner">
             <summary>
-            Keeps the app key and the device ID of the events or the crash report that are being sent. Called right before
-            one of the two changes, so that they are not sent with the new one when this send fails.
+            Returns the app key and the device ID that requests are sent with now
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.KeepOwnerOfRecordedData">
+            <summary>
+            Makes the recorded events and crash reports keep the current app key and device ID: what waits is moved into the
+            request queue, and what is being sent follows when its send fails. Called with sync held, the last time in the
+            same step as the app key or the device ID changes, so that nothing recorded before is left behind.
             </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.EndSend">
             <summary>
-            Marks that the events or the crash report are not being sent any more
+            Marks that the events or the crash report are not being sent any more. Called with sync held.
             </summary>
-            <returns>what 'KeepOwnerInFlight' kept meanwhile, null when neither the app key nor the device ID changed</returns>
+            <returns>the owner that 'KeepOwnerOfRecordedData' kept for them meanwhile, null when they belong to the current one</returns>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.QueueRecordedData">
             <summary>
-            Ends the running view and moves the events, crash reports and user details that are not being sent into the
-            request queue, so that they keep the app key and the device ID they were recorded with
+            Ends the running view and moves the recorded events, crash reports and user details into the request queue, so
+            that they keep the app key and the device ID they were recorded with
             </summary>
         </member>
-        <member name="M:CountlySDK.CountlyCommon.CountlyBase.MoveToRequestQueue(System.Func{CountlySDK.Entities.CountlyEvent,System.Boolean},System.Func{CountlySDK.Entities.ExceptionEvent,System.Boolean},System.String)">
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.MoveToRequestQueue(System.Func{CountlySDK.Entities.CountlyEvent,System.Boolean},System.Func{CountlySDK.Entities.ExceptionEvent,System.Boolean},CountlySDK.CountlyCommon.Helpers.RequestOwner)">
             <summary>
-            Moves the queued events and crash reports that the conditions select into the request queue, so that they keep
-            their app key and device ID whatever these are when they are sent
+            Moves the queued events and crash reports that the conditions select into the request queue, also while the SDK
+            behavior settings turn tracking off, because they were recorded before. Called with sync held.
             </summary>
             <param name="takeEvent">selects the events to move</param>
             <param name="takeException">selects the crash reports to move</param>
-            <param name="owner">request without data that has their app key and device ID, null for the current ones</param>
+            <param name="owner">the app key and the device ID they are sent with</param>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.SendCatchUpRequests">
             <summary>
@@ -1422,8 +1441,8 @@
         <member name="M:CountlySDK.CountlyCommon.Entities.CountlyConfigBase.SetMaxRequestQueueSize(System.Int32)">
             <summary>
             Sets maximum size of the request queue, default value is 1000
-            The queue is cut to this size only in backend mode. In both modes, a slow server answer pauses sending only while
-            the queue is not fuller than a share of this size
+            The queue is cut to this size only in backend mode. In both modes, a slow server answer starts a pause only when at
+            most a share of this size waits at that moment; a pause that has started goes on while the queue fills up
             </summary>
             <param name="requestQueueMaxSize">new request queue size</param> 
             <returns>Config for the call chaining</returns>
@@ -1738,10 +1757,34 @@
         <member name="M:CountlySDK.CountlyCommon.ContentParser.ParseContentResponse(System.String)">
             <summary>Parses a /o/sdk/content response; returns null if it has no usable content.</summary>
         </member>
+        <member name="T:CountlySDK.CountlyCommon.Helpers.RequestOwner">
+            <summary>
+            The app and the user that a request belongs to
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.Helpers.RequestOwner.#ctor(System.String,CountlySDK.CountlyCommon.Entities.DeviceId)">
+            <summary>
+            Creates the owner of a request
+            </summary>
+            <param name="appKey">key of the app</param>
+            <param name="deviceId">device ID of the user, with its type</param>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.Helpers.RequestHelper.GetAppKey">
             <summary>
             Returns the app key the requests are built with now
             </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.Helpers.RequestHelper.GetOwner">
+            <summary>
+            Returns the app key and the device ID the requests are built with now
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.Helpers.RequestHelper.GetBaseParams(CountlySDK.CountlyCommon.Helpers.RequestOwner)">
+            <summary>
+            Returns the parameters that every request has, for the given owner
+            </summary>
+            <param name="owner">app key and device ID to use</param>
+            <returns>a new dictionary with a timestamp of its own</returns>
         </member>
         <member name="M:CountlySDK.CountlyCommon.Helpers.RequestHelper.BuildRequest(System.Collections.Generic.IDictionary{System.String,System.Object})">
             <summary>
@@ -1750,6 +1793,14 @@
             </summary>
             <param name="queryParams"></param>
             <returns></returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.Helpers.RequestHelper.BuildRequest(CountlySDK.CountlyCommon.Helpers.RequestOwner,System.Collections.Generic.IDictionary{System.String,System.Object})">
+            <summary>
+            Builds a request for the given owner, whatever the app key and the device ID are now
+            </summary>
+            <param name="owner">app key and device ID to use</param>
+            <param name="queryParams">parameters to add to the ones that every request has</param>
+            <returns>the request</returns>
         </member>
         <member name="M:CountlySDK.CountlyCommon.Helpers.RequestHelper.BuildQueryString(System.Collections.Generic.IDictionary{System.String,System.Object})">
             <summary>
@@ -2516,13 +2567,14 @@
             <summary>
             Pauses the request queue for the given duration, after which it is sent again by itself
             </summary>
-            <param name="durationSeconds">length of the pause, at least 1 second; a longer one than MaxPauseMs is cut to it</param>
+            <param name="durationSeconds">length of the pause, at least 1 second; a longer one than MaxTimerMs is cut to it</param>
             <param name="resume">sends the queue again once the pause has ended by itself</param>
         </member>
         <member name="M:CountlySDK.CountlyCommon.RequestBackoff.Stop">
             <summary>
-            Ends a pause without sending anything, when the SDK is halted
+            Ends a pause without sending anything
             </summary>
+            <returns>true when there was a pause, also one that has just run out and was not noticed yet, so that the queue still waits</returns>
         </member>
         <member name="M:CountlySDK.CountlyCommon.RequestBackoff.Dispose">
             <summary>
