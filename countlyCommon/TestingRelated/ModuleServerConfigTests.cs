@@ -1169,6 +1169,122 @@ namespace TestProject_common
         }
 
         [Theory]
+        [InlineData("event", false)]
+        [InlineData("crash", false)]
+        [InlineData("event", true)]
+        /// <summary>
+        /// An event or a crash whose send fails while a device ID or app key change is under way, before the new value is set,
+        /// keeps the old ones as well.
+        /// </summary>
+        public void OwnerChange_SendThatFailsBeforeTheSwitch_KeepsTheOldOwner(string kind, bool changeAppKey)
+        {
+            bool down = true;
+            using (ManualResetEvent release = new ManualResetEvent(false))
+            using (MockHttpServer server = new MockHttpServer(body => {
+                if (down && body.Contains("held_data")) {
+                    release.WaitOne(10000);
+                }
+                return null;
+            }, _ => down ? 503 : 200)) {
+                InitForBackoff(server, "{\"c\":{}}");
+                Countly.Instance.SessionBegin().Wait();
+                Countly.Instance.StoredRequests.Clear();
+                var recording = kind == "event" ? Countly.RecordEvent("held_data") : Countly.RecordException("held_data");
+                WaitUpTo15Seconds(() => server.Requests.Any(r => r.Body.Contains("held_data")));
+
+                UtilityHelper.LogListenerHook = (line, _) => {
+                    if (line.Contains("EndSessionInternal'")) {
+                        release.Set();
+                        recording.Wait();
+                    }
+                };
+                (changeAppKey ? Countly.Instance.ChangeAppKey("new_app") : Countly.Instance.ChangeDeviceId("new_user")).Wait();
+                int failed = server.Requests.Count(r => r.Body.Contains("held_data"));
+                down = false;
+                Countly.Instance.Upload().Wait();
+
+                List<MockHttpServer.RequestInfo> sent = server.Requests.Where(r => r.Body.Contains("held_data")).ToList();
+                Assert.Equal(failed + 1, sent.Count);
+                Assert.All(sent, r => Assert.Equal(TestHelper.DEVICE_ID, r.Params["device_id"]));
+                Assert.All(sent, r => Assert.Equal(TestHelper.APP_KEY, r.Params["app_key"]));
+            }
+        }
+
+        [Theory]
+        [InlineData("event")]
+        [InlineData("crash")]
+        /// <summary>
+        /// What was recorded before the behavior settings turned tracking off is still sent after a device ID change without
+        /// merge, like what waits in the request queue.
+        /// </summary>
+        public void ChangeDeviceId_WithoutMerge_TrackingTurnedOff_RecordedDataIsSent(string kind)
+        {
+            string tracking = "true";
+            using (MockHttpServer server = new MockHttpServer(
+                body => body.Contains("method=sc") ? "{\"v\":1,\"t\":1,\"c\":{\"tracking\":" + tracking + "}}" : null,
+                body => body.Contains("waiting_data") && tracking == "true" ? 503 : 200)) {
+                CountlyConfig cc = TestHelper.GetConfig();
+                cc.serverUrl = server.Url;
+                cc.DisableHealthCheck();
+                Countly.Instance.Init(cc).Wait();
+                (kind == "event" ? Countly.RecordEvent("waiting_data") : Countly.RecordException("waiting_data")).Wait();
+
+                tracking = "false";
+                Countly.Instance.moduleServerConfig.FetchServerConfig().Wait();
+                Assert.False(Countly.Instance.moduleServerConfig.GetTrackingEnabled());
+                Countly.Instance.ChangeDeviceId("new_user").Wait();
+                Countly.Instance.Upload().Wait();
+
+                List<MockHttpServer.RequestInfo> sent = server.Requests.Where(r => r.Body.Contains("waiting_data")).ToList();
+                Assert.Equal(2, sent.Count);
+                Assert.Equal(TestHelper.DEVICE_ID, sent[1].Params["device_id"]);
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// While a device ID change without merge moves the waiting events into the request queue, they are in one of the two
+        /// files at every moment, and the number of writes does not grow with the number of events.
+        /// </summary>
+        public void ChangeDeviceId_WithoutMerge_WaitingEventsAreAlwaysStored()
+        {
+            using (MockHttpServer server = new MockHttpServer(null, _ => 503)) {
+                InitForBackoff(server, "{\"c\":{}}");
+                Countly.Instance.deferUpload = true;
+                for (int i = 0; i < 100; i++) {
+                    Countly.RecordEvent("waiting_event").Wait();
+                }
+
+                int writes = 0;
+                List<int> storedEvents = new List<int>();
+                UtilityHelper.LogListenerHook = (line, _) => {
+                    if (line.Contains("Calling 'SaveToFile'")) {
+                        writes++;
+                        storedEvents.Add(StoredEventCount());
+                    }
+                };
+                Countly.Instance.ChangeDeviceId("new_user").Wait();
+                UtilityHelper.LogListenerHook = null;
+
+                Assert.Empty(Countly.Instance.Events);
+                Assert.Equal(7, Countly.Instance.StoredRequests.Count);
+                Assert.Equal(100, StoredEventCount());
+                Assert.All(storedEvents, count => Assert.True(count >= 100, count + " events in the files"));
+                Assert.InRange(writes, 1, 4);
+            }
+        }
+
+        /// <summary>
+        /// How many events named "waiting_event" the files of the event queue and of the request queue hold together
+        /// </summary>
+        private static int StoredEventCount()
+        {
+            List<CountlyEvent> events = Storage.Instance.LoadListFromFile<CountlyEvent>(CountlyBase.eventsFilename).Result ?? new List<CountlyEvent>();
+            Queue<StoredRequest> requests = Storage.Instance.LoadQueueFromFile<StoredRequest>(CountlyBase.storedRequestsFilename).Result ?? new Queue<StoredRequest>();
+            return events.Count(e => e.Key == "waiting_event") + requests.Sum(r => r.Request.Split(new[] { "waiting_event" }, StringSplitOptions.None).Length - 1);
+        }
+
+        [Theory]
         [InlineData("event")]
         [InlineData("user details")]
         /// <summary>

@@ -121,8 +121,8 @@ namespace CountlySDK.CountlyCommon
         private List<CountlyEvent> eventsInFlight = null;
         private ExceptionEvent exceptionInFlight = null;
         private bool userDetailsInFlight;
-        // a request without data, with the app key and the device ID of what is being sent; set when one of them changes meanwhile
-        private string ownerInFlight;
+        // the app key and the device ID of what is being sent; set when one of them changes meanwhile without a merge
+        private RequestOwner ownerInFlight;
         // backend mode: the app asked to send its queue, so no pause starts until the queue is empty or a request fails
         private bool sendingToTheEnd;
         // the SDK behavior settings are fetched for the new device ID once its merge request is sent
@@ -1035,6 +1035,11 @@ namespace CountlySDK.CountlyCommon
         private async Task<bool> UploadEvents()
         {
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'UploadEvents'");
+            List<CountlyEvent> eventsToSend = null;
+            int remainingRequests = 0;
+            CountlyUserDetails sentDetails = null;
+            string baseRequest = null;
+
             lock (sync) {
                 // Allow uploading in one thread only
                 if (uploadInProgress || MergeRequestWaits()) {
@@ -1045,25 +1050,19 @@ namespace CountlySDK.CountlyCommon
                 }
 
                 uploadInProgress = true;
-            }
 
-            int eventsCount;
-
-            lock (sync) {
-                eventsCount = Math.Min(15, Events.Count);
-            }
-
-            if (eventsCount > 0) {
-                List<CountlyEvent> eventsToSend = null;
-                lock (sync) {
-                    eventsToSend = Events.Take(eventsCount).ToList();
+                if (Events.Count > 0) {
+                    // the app key and the device ID are taken in the same step as the events, so that a change of them can not come in between
+                    eventsToSend = Events.Take(15).ToList();
                     eventsInFlight = eventsToSend;
+                    remainingRequests = GetRemainingRequestCount();
+                    sentDetails = TakeChangedUserDetails();
+                    baseRequest = requestHelper.BuildRequest(CurrentOwner());
                 }
+            }
 
-                TimeInstant timeInstant = timeHelper.GetUniqueInstant();
-                int remainingRequests = GetRemainingRequestCount();
-                CountlyUserDetails sentDetails = TakeChangedUserDetails();
-                RequestResult requestResult = await Api.Instance.SendEvents(ServerUrl, requestHelper, remainingRequests, eventsToSend, sentDetails);
+            if (eventsToSend != null) {
+                RequestResult requestResult = await Api.Instance.SendEvents(ServerUrl, baseRequest, remainingRequests, eventsToSend, sentDetails);
 
                 if (requestResult != null && requestResult.IsSuccess()) {
                     //if it's a successful or bad request, remove it from the queue
@@ -1102,12 +1101,14 @@ namespace CountlySDK.CountlyCommon
                         return true;
                     }
                 } else {
-                    string oldOwner = EndSend();
                     EndUserDetailsSend(false);
                     ReportFailedQueuedRequest(requestResult);
-                    uploadInProgress = false;
-                    if (oldOwner != null) {
-                        await MoveToRequestQueue(eventsToSend.Contains, exception => false, oldOwner);
+                    lock (sync) {
+                        RequestOwner oldOwner = EndSend();
+                        if (oldOwner != null) {
+                            MoveToRequestQueue(eventsToSend.Contains, exception => false, oldOwner);
+                        }
+                        uploadInProgress = false;
                     }
                     return false;
                 }
@@ -1264,6 +1265,9 @@ namespace CountlySDK.CountlyCommon
         protected async Task<bool> UploadExceptions()
         {
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'UploadExceptions'");
+            ExceptionEvent exEvent = null;//the exception event that will be uploaded
+            string baseRequest = null;
+
             lock (sync) {
                 // Allow uploading in one thread only
                 if (uploadInProgress || MergeRequestWaits()) {
@@ -1274,26 +1278,20 @@ namespace CountlySDK.CountlyCommon
                 }
 
                 uploadInProgress = true;
-            }
 
-            int exceptionsCount;//how many exceptions are stored
-
-            lock (sync) {
-                exceptionsCount = Exceptions.Count;
+                if (Exceptions.Count > 0) {
+                    // the app key and the device ID are taken in the same step, see 'UploadEvents'
+                    exEvent = Exceptions[0];
+                    exceptionInFlight = exEvent;
+                    baseRequest = requestHelper.BuildRequest(CurrentOwner());
+                }
             }
 
             //if there is at least one exception stored, do the upload
-            if (exceptionsCount > 0) {
-                ExceptionEvent exEvent;//the exception event that will be uploaded
-                lock (sync) {
-                    exEvent = Exceptions[0];
-                    exceptionInFlight = exEvent;
-                }
-
+            if (exEvent != null) {
                 //do the exception upload
-                TimeInstant timeInstant = timeHelper.GetUniqueInstant();
                 exEvent.Name = UtilityHelper.TrimKey(exEvent.Name, Configuration.MaxKeyLength, null, null); // this is here because already saved exceptions need to be truncated too
-                RequestResult requestResult = await Api.Instance.SendException(ServerUrl, requestHelper, GetRemainingRequestCount(), exEvent);
+                RequestResult requestResult = await Api.Instance.SendException(ServerUrl, baseRequest, GetRemainingRequestCount(), exEvent);
 
                 //check if we got a response and that it was a success
                 if (requestResult != null && requestResult.IsSuccess()) {
@@ -1327,11 +1325,13 @@ namespace CountlySDK.CountlyCommon
                     }
                 } else {
                     //if the received response was not a success
-                    string oldOwner = EndSend();
                     ReportFailedQueuedRequest(requestResult);
-                    uploadInProgress = false;
-                    if (oldOwner != null) {
-                        await MoveToRequestQueue(queuedEvent => false, exception => exception == exEvent, oldOwner);
+                    lock (sync) {
+                        RequestOwner oldOwner = EndSend();
+                        if (oldOwner != null) {
+                            MoveToRequestQueue(queuedEvent => false, exception => exception == exEvent, oldOwner);
+                        }
+                        uploadInProgress = false;
                     }
                     return false;
                 }
@@ -1354,6 +1354,7 @@ namespace CountlySDK.CountlyCommon
 
             int remainingRequests;
             CountlyUserDetails sentDetails;
+            string baseRequest;
             lock (sync) {
                 //upload only when needed
                 if (!UserDetails.isChanged) {
@@ -1371,10 +1372,10 @@ namespace CountlySDK.CountlyCommon
                 uploadInProgress = true;
                 remainingRequests = GetRemainingRequestCount();
                 sentDetails = TakeChangedUserDetails();
+                baseRequest = requestHelper.BuildRequest(CurrentOwner());
             }
 
-            TimeInstant timeInstant = timeHelper.GetUniqueInstant();
-            RequestResult requestResult = await Api.Instance.SendUserDetails(ServerUrl, requestHelper, remainingRequests, sentDetails);
+            RequestResult requestResult = await Api.Instance.SendUserDetails(ServerUrl, baseRequest, remainingRequests, sentDetails);
             bool sent = requestResult != null && requestResult.IsSuccess();
 
             lock (sync) {
@@ -2077,6 +2078,8 @@ namespace CountlySDK.CountlyCommon
             }
 
             await DeviceData.InitDeviceId((DeviceIdMethodInternal)config.deviceIdMethod, config.developerProvidedDeviceId);
+            // makes the device ID when none was given, because later it is read while a lock is held
+            await DeviceData.GetDeviceId();
 
             if (!Configuration.backendMode) {
                 lock (sync) {
@@ -2335,8 +2338,14 @@ namespace CountlySDK.CountlyCommon
                     moduleHealthCheck?.RecordUsage("sessions", "end:a");
                     await EndSessionInternal();
                 }
-                await KeepOwnerInFlight();
-                await DeviceData.SetPreferredDeviceIdMethod(DeviceIdMethodInternal.developerSupplied, newDeviceId);
+
+                Task idStored;
+                lock (sync) {
+                    KeepOwnerOfRecordedData();
+                    idStored = DeviceData.SetPreferredDeviceIdMethod(DeviceIdMethodInternal.developerSupplied, newDeviceId);
+                }
+                await idStored;
+
                 if (consentRequired) {
                     await RemoveAllConsentInternal();
                 }
@@ -2464,8 +2473,8 @@ namespace CountlySDK.CountlyCommon
                 await Upload();
             }
 
-            await KeepOwnerInFlight();
             lock (sync) {
+                KeepOwnerOfRecordedData();
                 AppKey = appKey;
             }
             UtilityHelper.CountlyLogging("[CountlyBase] ChangeAppKey, app key changed");
@@ -2640,37 +2649,43 @@ namespace CountlySDK.CountlyCommon
         }
 
         /// <summary>
-        /// Keeps the app key and the device ID of the events or the crash report that are being sent. Called right before
-        /// one of the two changes, so that they are not sent with the new one when this send fails.
+        /// Returns the app key and the device ID that requests are sent with now
         /// </summary>
-        private async Task KeepOwnerInFlight()
+        private RequestOwner CurrentOwner()
         {
-            string owner = await requestHelper.BuildRequest();
-            lock (sync) {
-                if (ownerInFlight == null && (eventsInFlight != null || exceptionInFlight != null)) {
-                    ownerInFlight = owner;
-                }
+            return new RequestOwner(AppKey, DeviceData.GetDeviceId().Result);
+        }
+
+        /// <summary>
+        /// Makes the recorded events and crash reports keep the current app key and device ID: what waits is moved into the
+        /// request queue, and what is being sent follows when its send fails. Called with sync held, the last time in the
+        /// same step as the app key or the device ID changes, so that nothing recorded before is left behind.
+        /// </summary>
+        private void KeepOwnerOfRecordedData()
+        {
+            RequestOwner owner = CurrentOwner();
+            MoveToRequestQueue(recordedEvent => eventsInFlight == null || !eventsInFlight.Contains(recordedEvent), exception => exception != exceptionInFlight, owner);
+            if (ownerInFlight == null && (eventsInFlight != null || exceptionInFlight != null)) {
+                ownerInFlight = owner;
             }
         }
 
         /// <summary>
-        /// Marks that the events or the crash report are not being sent any more
+        /// Marks that the events or the crash report are not being sent any more. Called with sync held.
         /// </summary>
-        /// <returns>what 'KeepOwnerInFlight' kept meanwhile, null when neither the app key nor the device ID changed</returns>
-        private string EndSend()
+        /// <returns>the owner that 'KeepOwnerOfRecordedData' kept for them meanwhile, null when they belong to the current one</returns>
+        private RequestOwner EndSend()
         {
-            lock (sync) {
-                eventsInFlight = null;
-                exceptionInFlight = null;
-                string owner = ownerInFlight;
-                ownerInFlight = null;
-                return owner;
-            }
+            eventsInFlight = null;
+            exceptionInFlight = null;
+            RequestOwner owner = ownerInFlight;
+            ownerInFlight = null;
+            return owner;
         }
 
         /// <summary>
-        /// Ends the running view and moves the events, crash reports and user details that are not being sent into the
-        /// request queue, so that they keep the app key and the device ID they were recorded with
+        /// Ends the running view and moves the recorded events, crash reports and user details into the request queue, so
+        /// that they keep the app key and the device ID they were recorded with
         /// </summary>
         private async Task QueueRecordedData()
         {
@@ -2679,7 +2694,9 @@ namespace CountlySDK.CountlyCommon
             lastView = null;
             lastViewStart = 0;
 
-            await MoveToRequestQueue(recordedEvent => eventsInFlight == null || !eventsInFlight.Contains(recordedEvent), exception => exception != exceptionInFlight);
+            lock (sync) {
+                KeepOwnerOfRecordedData();
+            }
             UserDetails.Save();
             if (!Configuration.autoSendUserDetails && (UserDetails.isChanged || userDetailsInFlight) && IsConsentGiven(ConsentFeatures.Users)) {
                 // details that are being sent are queued too: when their send fails, they must not be sent for a new user
@@ -2692,37 +2709,39 @@ namespace CountlySDK.CountlyCommon
         }
 
         /// <summary>
-        /// Moves the queued events and crash reports that the conditions select into the request queue, so that they keep
-        /// their app key and device ID whatever these are when they are sent
+        /// Moves the queued events and crash reports that the conditions select into the request queue, also while the SDK
+        /// behavior settings turn tracking off, because they were recorded before. Called with sync held.
         /// </summary>
         /// <param name="takeEvent">selects the events to move</param>
         /// <param name="takeException">selects the crash reports to move</param>
-        /// <param name="owner">request without data that has their app key and device ID, null for the current ones</param>
-        private async Task MoveToRequestQueue(Func<CountlyEvent, bool> takeEvent, Func<ExceptionEvent, bool> takeException, string owner = null)
+        /// <param name="owner">the app key and the device ID they are sent with</param>
+        private void MoveToRequestQueue(Func<CountlyEvent, bool> takeEvent, Func<ExceptionEvent, bool> takeException, RequestOwner owner)
         {
-            List<CountlyEvent> events;
-            List<ExceptionEvent> exceptions;
-            lock (sync) {
-                events = Events.Where(takeEvent).ToList();
-                exceptions = Exceptions.Where(takeException).ToList();
-                foreach (CountlyEvent movedEvent in events) {
-                    Events.Remove(movedEvent);
-                }
-                foreach (ExceptionEvent movedException in exceptions) {
-                    Exceptions.Remove(movedException);
-                }
-                if (events.Count > 0) { SaveEvents(); }
-                if (exceptions.Count > 0) { SaveExceptions(); }
+            List<CountlyEvent> events = Events.Where(takeEvent).ToList();
+            List<ExceptionEvent> exceptions = Exceptions.Where(takeException).ToList();
+            if (events.Count == 0 && exceptions.Count == 0) {
+                return;
             }
 
             // 15 events per request, as 'UploadEvents' sends them
             for (int i = 0; i < events.Count; i += 15) {
-                string eventsJson = RequestHelper.Json(events.Skip(i).Take(15).ToList());
-                await AddRequest((owner ?? await requestHelper.BuildRequest()) + "&events=" + UtilityHelper.EncodeDataForURL(eventsJson));
+                string eventsJson = RequestHelper.Json(events.GetRange(i, Math.Min(15, events.Count - i)));
+                StoredRequests.Enqueue(new StoredRequest(requestHelper.BuildRequest(owner, new Dictionary<string, object> { { "events", eventsJson } })));
             }
 
             foreach (ExceptionEvent exception in exceptions) {
-                await AddRequest((owner ?? await requestHelper.BuildRequest()) + "&crash=" + UtilityHelper.EncodeDataForURL(RequestHelper.Json(exception)));
+                StoredRequests.Enqueue(new StoredRequest(requestHelper.BuildRequest(owner, new Dictionary<string, object> { { "crash", RequestHelper.Json(exception) } })));
+            }
+
+            // the request queue is saved first and once: an app that ends in between finds the data in one of the files
+            _ = SaveStoredRequests();
+            if (events.Count > 0) {
+                Events.RemoveAll(new Predicate<CountlyEvent>(takeEvent));
+                SaveEvents();
+            }
+            if (exceptions.Count > 0) {
+                Exceptions.RemoveAll(new Predicate<ExceptionEvent>(takeException));
+                SaveExceptions();
             }
         }
 
