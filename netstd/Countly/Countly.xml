@@ -956,7 +956,7 @@
             Takes the changed user details for the request that is built next. A change after this call is not part of that
             request, so it marks them as changed again and is sent with a later one.
             </summary>
-            <returns>the user details, null when they have no change to send</returns>
+            <returns>the user details, null when they have no change to send or the "users" consent is not given</returns>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.EndUserDetailsSend(System.Boolean)">
             <summary>
@@ -981,6 +981,12 @@
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.OnUserDetailsChanged">
             <summary>
             Raised when user details property is changed
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.DropUserDetails">
+            <summary>
+            Drops the user details and custom property modifiers that were set without the "users" consent or wait when it is
+            removed, from the storage too
             </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.RecordCustomModifiers">
@@ -1717,14 +1723,15 @@
         </member>
         <member name="M:CountlySDK.CountlyCommon.Entities.EntityBase.CountlyUserDetailsBase.UploadUserPicture(System.IO.Stream)">
             <summary>
-            Uploads user picture. Accepted picture formats are .png, .gif and .jpeg and picture will be resized to maximal 150x150 dimensions
+            Uploads user picture. Accepted picture formats are .png, .gif and .jpeg and picture will be resized to maximal 150x150 dimensions.
+            When consent is required, it needs the "users" consent.
             </summary>
             <param name="imageStream">Image stream</param>
             <returns>true if image is successfully uploaded, false otherwise</returns>
         </member>
         <member name="M:CountlySDK.CountlyCommon.Entities.EntityBase.CountlyUserDetailsBase.Save">
             <summary>
-            Saves user details
+            Saves user details. When consent is required, set them after the "users" consent is given: without it they are dropped.
             </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.Entities.EntityBase.CountlyUserDetailsBase.Increment(System.String)">

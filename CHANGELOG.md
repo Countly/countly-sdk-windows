@@ -1,4 +1,6 @@
 ## XX.XX.XX
+* ! Minor breaking change ! User details set while consent is required and not given for "users" are now dropped. Previously they were sent without the consent. Set them after the consent is given, at every start of the app. "UploadUserPicture" now returns false without the consent.
+
 * Added a backoff mechanism. When the server answers a queued request slowly, the SDK pauses sending the request queue for a while, so a struggling server gets time to recover. Recording goes on, and sending starts again by itself. It is set in SDK behavior settings.
 
 * Mitigated an issue where sessions were sent without the "sessions" consent while consent was required. A session the app began without the consent now begins once the consent is given, unless the app ended it first.
@@ -19,6 +21,7 @@
 * Mitigated an issue where events, crash reports and user details that waited to be sent were credited to the new user after a device ID change without merge.
 * Mitigated an issue where, after a device ID change without merge, user details that were already sent were sent again for the new user at the next start of the app, or with "DisableAutoSendUserDetails" at the next save. Such a change now empties the user details.
 * Mitigated an issue where, with "DisableAutoSendUserDetails", user details saved while a request was being sent were not sent until the next change.
+* Mitigated an issue where user details that waited to be sent were still sent, with the next event or session, after the "users" consent was removed.
 * Mitigated an issue where custom user properties added with "UserDetails.Custom" after the first save were not sent until another user detail changed.
 * Mitigated an issue where a very large number in SDK behavior settings made the init, the start of a session or, in backend mode, the first event fail, at every later start too. A number above 2147483647 is now ignored, and an interval longer than a timer can hold is shortened.
 * Mitigated an issue where a device ID change with merge could send events and fetch the SDK behavior settings with the new device ID before the merge request.

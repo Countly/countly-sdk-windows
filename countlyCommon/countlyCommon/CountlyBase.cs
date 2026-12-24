@@ -1085,7 +1085,7 @@ namespace CountlySDK.CountlyCommon
                 exC = Exceptions.Count;
                 evC = (int)Math.Floor((double)(Events.Count / 15)); // in UploadEvents() function Math.Min is used to send events by 15 chunks
                 rC = StoredRequests.Count;
-                uC = UserDetails.isChanged ? 1 : 0;
+                uC = UserDetails.isChanged && IsConsentGiven(ConsentFeatures.Users) ? 1 : 0;
             }
 
             return sC + exC + evC + rC + uC;
@@ -1476,10 +1476,10 @@ namespace CountlySDK.CountlyCommon
         /// Takes the changed user details for the request that is built next. A change after this call is not part of that
         /// request, so it marks them as changed again and is sent with a later one.
         /// </summary>
-        /// <returns>the user details, null when they have no change to send</returns>
+        /// <returns>the user details, null when they have no change to send or the "users" consent is not given</returns>
         private CountlyUserDetails TakeChangedUserDetails()
         {
-            userDetailsInFlight = UserDetails.isChanged;
+            userDetailsInFlight = UserDetails.isChanged && IsConsentGiven(ConsentFeatures.Users);
             if (!userDetailsInFlight) {
                 return null;
             }
@@ -1532,6 +1532,11 @@ namespace CountlySDK.CountlyCommon
         /// </summary>
         protected async void OnUserDetailsChanged()
         {
+            if (!IsConsentGiven(ConsentFeatures.Users)) {
+                DropUserDetails();
+                return;
+            }
+
             UserDetails.isChanged = true;
             UserDetails.isNotificationEnabled = false;
 
@@ -1562,6 +1567,25 @@ namespace CountlySDK.CountlyCommon
             } else {
                 await RecordCustomModifiers();
                 await Upload();
+            }
+        }
+
+        /// <summary>
+        /// Drops the user details and custom property modifiers that were set without the "users" consent or wait when it is
+        /// removed, from the storage too
+        /// </summary>
+        private void DropUserDetails()
+        {
+            UtilityHelper.CountlyLogging("[CountlyBase] DropUserDetails, no 'Users' consent, dropping the user details that are not sent yet");
+            lock (sync) {
+                UserDetails.isNotificationEnabled = false;
+                UserDetails.Clear();
+                UserDetails.isNotificationEnabled = true;
+                UserDetails.TakeCustomModifiers();
+                userDetailsInFlight = false;
+                if (!Configuration.backendMode) {
+                    SaveUserDetails();
+                }
             }
         }
 
@@ -1678,6 +1702,11 @@ namespace CountlySDK.CountlyCommon
         internal async Task<bool> UploadUserPicture(Stream imageStream)
         {
             if (!IsServerURLCorrect(ServerUrl)) {
+                return false;
+            }
+
+            if (!IsConsentGiven(ConsentFeatures.Users)) {
+                UtilityHelper.CountlyLogging("[CountlyBase] UploadUserPicture, 'Users' consent not given, ignoring");
                 return false;
             }
 
@@ -3014,6 +3043,11 @@ namespace CountlySDK.CountlyCommon
                 bool newV = entry.Value;
 
                 if (!containsOld || oldV != newV) {
+                    if (entry.Key == ConsentFeatures.Users && newV && action == ConsentChangedAction.ConsentUpdated && UserDetails.hasUnsavedChanges) {
+                        //set without the consent. Dropped before it counts as given, so that nothing set from now on is lost
+                        DropUserDetails();
+                    }
+
                     //if there is no entry about this feature, of the consent has changed, update the value
                     valuesToUpdate[entry.Key] = newV;
                     //mark changes locally
@@ -3085,8 +3119,8 @@ namespace CountlySDK.CountlyCommon
                         break;
                     case ConsentFeatures.Users:
                         if (!isGiven) {
-                            //modifiers waiting for a save are dropped, they must not be sent without consent
-                            UserDetails.TakeCustomModifiers();
+                            //user details and modifiers that wait are dropped, they must not be sent without consent
+                            DropUserDetails();
                         }
                         break;
                     case ConsentFeatures.RemoteConfig:

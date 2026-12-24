@@ -295,7 +295,8 @@ namespace CountlySDK.CountlyCommon.Entities.EntityBase
         }
 
         /// <summary>
-        /// Uploads user picture. Accepted picture formats are .png, .gif and .jpeg and picture will be resized to maximal 150x150 dimensions
+        /// Uploads user picture. Accepted picture formats are .png, .gif and .jpeg and picture will be resized to maximal 150x150 dimensions.
+        /// When consent is required, it needs the "users" consent.
         /// </summary>
         /// <param name="imageStream">Image stream</param>
         /// <returns>true if image is successfully uploaded, false otherwise</returns>
@@ -305,7 +306,7 @@ namespace CountlySDK.CountlyCommon.Entities.EntityBase
         }
 
         /// <summary>
-        /// Saves user details
+        /// Saves user details. When consent is required, set them after the "users" consent is given: without it they are dropped.
         /// </summary>
         public void Save()
         {
