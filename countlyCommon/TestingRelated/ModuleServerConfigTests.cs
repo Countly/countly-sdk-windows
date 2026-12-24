@@ -1311,6 +1311,32 @@ namespace TestProject_common
             }
         }
 
+        [Fact]
+        /// <summary>
+        /// An event recorded while another thread uploads is sent by that upload, also when it has already looked at the events
+        /// and finds nothing else to send.
+        /// </summary>
+        public void Upload_EventRecordedAfterItLookedAtTheEvents_IsSent()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                InitForBackoff(server, "{\"c\":{}}");
+                bool recorded = false;
+                UtilityHelper.LogListenerHook = (line, _) => {
+                    if (line.Contains("Calling 'UploadExceptions'") && !recorded) {
+                        recorded = true;
+                        Countly.Instance.uploadInProgress = true;
+                        Countly.RecordEvent("recorded_meanwhile").Wait();
+                        Countly.Instance.uploadInProgress = false;
+                    }
+                };
+                Countly.Instance.Upload().Wait();
+
+                Assert.True(recorded);
+                Assert.Empty(Countly.Instance.Events);
+                Assert.Contains("recorded_meanwhile", Assert.Single(server.Requests).Body);
+            }
+        }
+
         [Theory]
         [InlineData("event")]
         [InlineData("user details")]

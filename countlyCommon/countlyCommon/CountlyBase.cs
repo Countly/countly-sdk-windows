@@ -123,8 +123,8 @@ namespace CountlySDK.CountlyCommon
         private bool userDetailsInFlight;
         // the app key and the device ID of what is being sent; set when one of them changes meanwhile without a merge
         private RequestOwner ownerInFlight;
-        // how many requests were sent from the queues, so that 'Upload' knows whether it makes progress
-        private int sentRequests;
+        // 'Upload' has to look at the queues once more: a request was sent, or another caller found an upload at work and left its data to it
+        private bool uploadAgain;
         // backend mode: the app asked to send its queue, so no pause starts until the queue is empty or a request fails
         private bool sendingToTheEnd;
         // the SDK behavior settings are fetched for the new device ID once its merge request is sent
@@ -355,13 +355,11 @@ namespace CountlySDK.CountlyCommon
 
             bool success = false;
 
-            // Iterative drain with a no-progress guard. The guard stops once a pass sends nothing, so no stuck queue can loop forever.
+            // Iterative drain with a no-progress guard. The guard stops once a pass has no reason for another one, so no stuck queue can loop forever.
             while (true) {
                 if (deferUpload) {
                     return true;
                 }
-
-                int sentBefore = sentRequests;
 
                 if (Configuration.autoSendUserDetails) {
                     success = await UploadStoredRequests();
@@ -395,9 +393,11 @@ namespace CountlySDK.CountlyCommon
                 }
 
                 int sC, exC, evC, rC;
-                bool isChanged;
+                bool isChanged, lookAgain;
 
                 lock (sync) {
+                    lookAgain = uploadAgain;
+                    uploadAgain = false;
                     sC = Sessions.Count;
                     exC = Exceptions.Count;
                     evC = Events.Count;
@@ -408,9 +408,9 @@ namespace CountlySDK.CountlyCommon
                 UtilityHelper.CountlyLogging("[CountlyBase] Upload, after one loop, " + sC + " " + exC + " " + evC + " " + rC + " " + isChanged);
 
                 int pending = sC + exC + evC + rC + (isChanged ? 1 : 0);
-                if (pending == 0 || sentRequests == sentBefore) {
-                    // Everything drained, or a pass sent nothing (an item can't be flushed) -> stop
-                    // instead of looping forever; leftovers retry on the next Upload() trigger.
+                if (pending == 0 || !lookAgain) {
+                    // Everything drained, or a pass sent nothing and nobody left data to it (an item can't be flushed)
+                    // -> stop instead of looping forever; leftovers retry on the next Upload() trigger.
                     break;
                 }
             }
@@ -424,7 +424,7 @@ namespace CountlySDK.CountlyCommon
             StoredRequest sr = null;
 
             lock (sync) {
-                if (uploadInProgress) {
+                if (LeaveToRunningUpload()) {
                     return true;
                 }
                 if (IsHeldBack("UploadStoredRequests", StoredRequests.Count)) {
@@ -481,6 +481,17 @@ namespace CountlySDK.CountlyCommon
         }
 
         /// <summary>
+        /// Tells whether another upload is at work. What the caller came for is then left to that one, which looks at the
+        /// queues once more before it ends. Called with sync held.
+        /// </summary>
+        /// <returns>true when the caller has nothing to do</returns>
+        private bool LeaveToRunningUpload()
+        {
+            uploadAgain = uploadAgain || uploadInProgress;
+            return uploadInProgress;
+        }
+
+        /// <summary>
         /// Tells whether a device ID change with merge is not sent yet; called with sync held. Until it is, only stored
         /// requests are sent: with anything else under the new device ID the server would create the new user first, and the
         /// merge would then join two users instead of moving one.
@@ -515,7 +526,7 @@ namespace CountlySDK.CountlyCommon
         /// <param name="storedRequest">the text of the request when it came from storage, so it can be old. Null when it was built right before it was sent</param>
         private void OnRequestSent(RequestResult answer, string storedRequest = null)
         {
-            sentRequests++;
+            uploadAgain = true;
             StartBackoffIfSlow(answer, storedRequest);
         }
 
@@ -607,7 +618,7 @@ namespace CountlySDK.CountlyCommon
             SessionEvent sessionEvent = null;
 
             lock (sync) {
-                if (uploadInProgress || MergeRequestWaits()) {
+                if (LeaveToRunningUpload() || MergeRequestWaits()) {
                     return true;
                 }
                 if (IsHeldBack("UploadSessions", Sessions.Count)) {
@@ -1058,7 +1069,7 @@ namespace CountlySDK.CountlyCommon
 
             lock (sync) {
                 // Allow uploading in one thread only
-                if (uploadInProgress || MergeRequestWaits()) {
+                if (LeaveToRunningUpload() || MergeRequestWaits()) {
                     return true;
                 }
                 if (IsHeldBack("UploadEvents", Events.Count)) {
@@ -1286,7 +1297,7 @@ namespace CountlySDK.CountlyCommon
 
             lock (sync) {
                 // Allow uploading in one thread only
-                if (uploadInProgress || MergeRequestWaits()) {
+                if (LeaveToRunningUpload() || MergeRequestWaits()) {
                     return true;
                 }
                 if (IsHeldBack("UploadExceptions", Exceptions.Count)) {
@@ -1378,7 +1389,7 @@ namespace CountlySDK.CountlyCommon
                 }
 
                 // Allow uploading in one thread only
-                if (uploadInProgress || MergeRequestWaits()) {
+                if (LeaveToRunningUpload() || MergeRequestWaits()) {
                     return true;
                 }
                 if (IsHeldBack("UploadUserDetails", 1)) {
