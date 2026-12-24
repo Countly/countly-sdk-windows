@@ -300,6 +300,34 @@ namespace TestProject_common
             }
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        /// <summary>
+        /// No update follows the end of a session that was asked for twice: by the app, or by the consent given after a
+        /// device ID change without merge. Each time a second timer was started, which nothing stopped.
+        /// </summary>
+        public void SessionBegunTwice_NoUpdateAfterTheEnd(bool byDeviceIdChange)
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                CountlyConfig cc = MockServerConfig(server, byDeviceIdChange, ConsentFeatures.Sessions);
+                cc.sessionUpdateInterval = 1;
+                Countly.Instance.Init(cc).Wait();
+                Countly.Instance.SessionBegin().Wait();
+                if (byDeviceIdChange) {
+                    Countly.Instance.ChangeDeviceId("new-device-id", false).Wait();
+                    SetSessionsConsent(true);
+                } else {
+                    Countly.Instance.SessionBegin().Wait();
+                }
+
+                Countly.Instance.SessionEnd().Wait();
+                System.Threading.Thread.Sleep(1500);
+
+                Assert.Equal("end", SessionCalls(server).Last());
+            }
+        }
+
         [Fact]
         /// <summary>
         /// "SessionUpdate" and "SessionEnd" without a running session are ignored and counted as w760.
