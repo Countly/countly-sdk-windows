@@ -66,6 +66,7 @@ namespace CountlySDK.CountlyCommon
         internal ModuleContent moduleContent;
         internal ModuleServerConfig moduleServerConfig;
         internal ModuleHealthCheck moduleHealthCheck;
+        internal readonly RequestBackoff requestBackoff = new RequestBackoff();
 
         public abstract string sdkName();
 
@@ -119,6 +120,15 @@ namespace CountlySDK.CountlyCommon
         // Events and crash report of the uploads that are on their way; packing the queues into requests leaves them out
         private List<CountlyEvent> eventsInFlight = null;
         private ExceptionEvent exceptionInFlight = null;
+        private bool userDetailsInFlight;
+        // the app key and the device ID of what is being sent; set when one of them changes meanwhile without a merge
+        private RequestOwner ownerInFlight;
+        // 'Upload' has to look at the queues once more: a request was sent, or another caller found an upload at work and left its data to it
+        private bool uploadAgain;
+        // backend mode: the app asked to send its queue, so no pause starts until the queue is empty or a request fails
+        private bool sendingToTheEnd;
+        // the SDK behavior settings are fetched for the new device ID once its merge request is sent
+        private bool fetchSettingsAfterMerge;
 
         private static CountlyUserDetails userDetails;
         // User details info
@@ -364,7 +374,7 @@ namespace CountlySDK.CountlyCommon
         /// <summary>
         /// Upload sessions, events &amp; exception queues
         /// </summary>
-        /// <returns>True if success</returns>
+        /// <returns>True if success, false when an upload failed or data waits for the end of a pause after a slow answer</returns>
         internal async Task<bool> Upload()
         {
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'Upload'");
@@ -375,12 +385,11 @@ namespace CountlySDK.CountlyCommon
             }
 
             RemoveTooOldRequests();
+            FetchSettingsAfterMerge();
 
             bool success = false;
 
-            // Iterative drain with a no-progress guard.The guard stops once a pass makes no progress, so no stuck queue can loop forever.
-            int previousPending = int.MaxValue;
-
+            // Iterative drain with a no-progress guard. The guard stops once a pass has no reason for another one, so no stuck queue can loop forever.
             while (true) {
                 if (deferUpload || userChangesInProgress > 0) {
                     return true;
@@ -418,9 +427,11 @@ namespace CountlySDK.CountlyCommon
                 }
 
                 int sC, exC, evC, rC;
-                bool isChanged;
+                bool isChanged, lookAgain;
 
                 lock (sync) {
+                    lookAgain = uploadAgain;
+                    uploadAgain = false;
                     sC = Sessions.Count;
                     exC = Exceptions.Count;
                     evC = Events.Count;
@@ -431,13 +442,11 @@ namespace CountlySDK.CountlyCommon
                 UtilityHelper.CountlyLogging("[CountlyBase] Upload, after one loop, " + sC + " " + exC + " " + evC + " " + rC + " " + isChanged);
 
                 int pending = sC + exC + evC + rC + (isChanged ? 1 : 0);
-                if (pending == 0 || pending >= previousPending) {
-                    // Everything drained, or a pass made no progress (an item can't be flushed) -> stop
-                    // instead of looping forever; leftovers retry on the next Upload() trigger.
+                if (pending == 0 || !lookAgain) {
+                    // Everything drained, or a pass sent nothing and nobody left data to it (an item can't be flushed)
+                    // -> stop instead of looping forever; leftovers retry on the next Upload() trigger.
                     break;
                 }
-
-                previousPending = pending;
             }
 
             return success;
@@ -449,8 +458,11 @@ namespace CountlySDK.CountlyCommon
             StoredRequest sr = null;
 
             lock (sync) {
-                if (uploadInProgress) {
+                if (LeaveToRunningUpload()) {
                     return true;
+                }
+                if (IsHeldBack("UploadStoredRequests", StoredRequests.Count)) {
+                    return false;
                 }
                 uploadInProgress = true;
 
@@ -479,17 +491,166 @@ namespace CountlySDK.CountlyCommon
                             bool success = SaveStoredRequests().Result;//todo, handle this in the future
                         }
 
+                        OnRequestSent(requestResult, sr.Request);
                     }
+                    FetchSettingsAfterMerge();
                     return true;
                 } else {
                     ReportFailedQueuedRequest(requestResult);
-                    lock (sync) { uploadInProgress = false; }
+                    lock (sync) {
+                        uploadInProgress = false;
+                        sendingToTheEnd = false;
+                    }
                     return false;
                 }
             } else {
                 lock (sync) { uploadInProgress = false; }
                 return true;
             }
+        }
+
+        /// <summary>
+        /// Tells whether another upload is at work. What the caller came for is then left to that one, which looks at the
+        /// queues once more before it ends. Called with sync held.
+        /// </summary>
+        /// <returns>true when the caller has nothing to do</returns>
+        private bool LeaveToRunningUpload()
+        {
+            uploadAgain = uploadAgain || uploadInProgress;
+            return uploadInProgress;
+        }
+
+        /// <summary>
+        /// Tells whether a device ID change with merge is not sent yet; called with sync held. Until it is, only stored
+        /// requests are sent: with anything else under the new device ID the server would create the new user first, and the
+        /// merge would then join two users instead of moving one.
+        /// </summary>
+        /// <returns>true while a merge request is in the queue</returns>
+        private bool MergeRequestWaits()
+        {
+            return StoredRequests.Any(request => request.IdMerge);
+        }
+
+        /// <summary>
+        /// Fetches the SDK behavior settings that a device ID change with merge has put off, once its merge request has left
+        /// the queue: sent, or removed without being sent
+        /// </summary>
+        private void FetchSettingsAfterMerge()
+        {
+            lock (sync) {
+                if (!fetchSettingsAfterMerge || MergeRequestWaits()) {
+                    return;
+                }
+                fetchSettingsAfterMerge = false;
+            }
+            _ = moduleServerConfig?.FetchServerConfig();
+        }
+
+        /// <summary>
+        /// Tells whether something waits that may not be sent now, because the request queue is paused after a slow answer;
+        /// called with sync held
+        /// </summary>
+        /// <param name="caller">name of the upload method, for the log line</param>
+        /// <param name="waiting">how much waits for the upload method, 0 when it has nothing to send</param>
+        /// <returns>true while the pause holds it back</returns>
+        private bool IsHeldBack(string caller, int waiting)
+        {
+            if (waiting == 0 || !requestBackoff.IsPaused()) {
+                return false;
+            }
+            UtilityHelper.CountlyLogging("[CountlyBase] " + caller + ", [" + waiting + "] waiting, the request queue is paused after a slow answer");
+            return true;
+        }
+
+        /// <summary>
+        /// Counts a request that was sent from the queues, and pauses them when its answer was slow. Called with sync held,
+        /// so no other upload sends before the pause starts.
+        /// </summary>
+        /// <param name="answer">the answer of the request</param>
+        /// <param name="storedRequest">the text of the request when it came from storage, so it can be old. Null when it was built right before it was sent</param>
+        private void OnRequestSent(RequestResult answer, string storedRequest = null)
+        {
+            uploadAgain = true;
+            StartBackoffIfSlow(answer, storedRequest);
+        }
+
+        /// <summary>
+        /// Pauses the request queue after a request with recorded data succeeded, when its answer was slow, few requests
+        /// are left in the queue and the request is recent. A request answered in time ends the current series of
+        /// backoffs. Called with sync held.
+        /// </summary>
+        /// <param name="answer">the answer of the request</param>
+        /// <param name="storedRequest">the text of the request when it came from storage, so it can be old. Null when it was built right before it was sent</param>
+        private void StartBackoffIfSlow(RequestResult answer, string storedRequest = null)
+        {
+            ModuleServerConfig serverConfig = moduleServerConfig;
+            ModuleHealthCheck healthCheck = moduleHealthCheck;
+            int remaining = GetWaitingRequestCount();
+            bool pauseAllowed = !sendingToTheEnd;
+            sendingToTheEnd = sendingToTheEnd && remaining > 0;
+            if (serverConfig == null || !serverConfig.GetBackoffEnabled()) {
+                return;
+            }
+
+            if (answer.serverUrl != ServerUrl) {
+                UtilityHelper.CountlyLogging("[CountlyBase] StartBackoffIfSlow, the server URL changed during the request, so its answer time tells nothing about the current server");
+                return;
+            }
+
+            if (answer.answerMs < serverConfig.GetBackoffAcceptedTimeoutSeconds() * 1000L) {
+                healthCheck?.LogAnsweredInTime();
+                return;
+            }
+
+            if (!pauseAllowed) {
+                UtilityHelper.CountlyLogging("[CountlyBase] StartBackoffIfSlow, slow answer, but the app asked to send the whole queue, so sending goes on");
+                return;
+            }
+
+            if (MergeRequestWaits()) {
+                UtilityHelper.CountlyLogging("[CountlyBase] StartBackoffIfSlow, slow answer, but a device ID merge request is waiting, so sending goes on");
+                return;
+            }
+
+            if (remaining > Configuration.RequestQueueMaxSize * serverConfig.GetBackoffQueuePercentage()) {
+                UtilityHelper.CountlyLogging("[CountlyBase] StartBackoffIfSlow, slow answer, but [" + remaining + "] requests are waiting, so sending goes on");
+                return;
+            }
+
+            long nowMs = timeHelper.ToUnixTime(DateTime.UtcNow);
+            if (IsRequestTooOld(storedRequest, nowMs - serverConfig.GetBackoffRequestAgeHours() * 3600000L)) {
+                UtilityHelper.CountlyLogging("[CountlyBase] StartBackoffIfSlow, slow answer to an old request, so sending goes on");
+                return;
+            }
+
+            int durationSeconds = serverConfig.GetBackoffDurationSeconds();
+            UtilityHelper.CountlyLogging("[CountlyBase] StartBackoffIfSlow, the server answered in [" + answer.answerMs + "] ms, pausing the request queue for [" + durationSeconds + "] seconds", LogLevel.WARNING);
+            requestBackoff.Start(durationSeconds, OnBackoffEnded);
+            healthCheck?.LogBackoff();
+            healthCheck?.SaveState();
+        }
+
+        /// <summary>
+        /// Ends a running pause of the request queue, because its reason is gone, and sends the queue
+        /// </summary>
+        internal void EndBackoff()
+        {
+            if (!requestBackoff.Stop()) {
+                return;
+            }
+            UtilityHelper.CountlyLogging("[CountlyBase] EndBackoff, the pause of the request queue ends early");
+            _ = Upload();
+        }
+
+        /// <summary>
+        /// Sends the queue again once a pause of the request queue has ended by itself
+        /// </summary>
+        private void OnBackoffEnded()
+        {
+            if (!IsInitialized()) {
+                return;
+            }
+            _ = Upload();
         }
 
         /// <summary>
@@ -502,8 +663,11 @@ namespace CountlySDK.CountlyCommon
             SessionEvent sessionEvent = null;
 
             lock (sync) {
-                if (uploadInProgress) {
+                if (LeaveToRunningUpload() || MergeRequestWaits()) {
                     return true;
+                }
+                if (IsHeldBack("UploadSessions", Sessions.Count)) {
+                    return false;
                 }
                 uploadInProgress = true;
 
@@ -513,14 +677,13 @@ namespace CountlySDK.CountlyCommon
             }
 
             if (sessionEvent != null) {
-                RequestResult requestResult = await Api.Instance.SendSession(ServerUrl, GetRemainingRequestCount(), sessionEvent, (UserDetails.isChanged) ? UserDetails : null);
+                int remainingRequests = GetRemainingRequestCount();
+                CountlyUserDetails sentDetails = TakeChangedUserDetails();
+                RequestResult requestResult = await Api.Instance.SendSession(ServerUrl, remainingRequests, sessionEvent, sentDetails);
 
                 if (requestResult != null && requestResult.IsSuccess()) {
                     //if it's a successful or bad request, remove it from the queue
-                    lock (sync) {
-                        UserDetails.isChanged = false;
-                    }
-
+                    EndUserDetailsSend(true);
                     if (!Configuration.backendMode) {
                         SaveUserDetails();
                     }
@@ -538,6 +701,8 @@ namespace CountlySDK.CountlyCommon
                             bool success = SaveSessions();//todo, handle this in the future
 
                         }
+
+                        OnRequestSent(requestResult, sessionEvent.Content);
                     }
 
                     int sessionCount = 0;
@@ -551,6 +716,7 @@ namespace CountlySDK.CountlyCommon
                         return true;
                     }
                 } else {
+                    EndUserDetailsSend(false);
                     ReportFailedQueuedRequest(requestResult);
                     uploadInProgress = false;
                     return false;
@@ -905,7 +1071,12 @@ namespace CountlySDK.CountlyCommon
 
         }
 
-        private int GetRemainingRequestCount()
+        /// <summary>
+        /// Counts the requests it takes to send everything that waits: stored requests, sessions, crash reports, events in
+        /// requests of 15, and changed user details
+        /// </summary>
+        /// <returns>number of requests</returns>
+        private int GetWaitingRequestCount()
         {
             int sC, exC, evC, rC, uC;
 
@@ -917,7 +1088,16 @@ namespace CountlySDK.CountlyCommon
                 uC = UserDetails.isChanged ? 1 : 0;
             }
 
-            return Math.Max(sC + exC + evC + rC + uC - 1, 0);
+            return sC + exC + evC + rC + uC;
+        }
+
+        /// <summary>
+        /// Counts the requests that are left after the one that is sent now, for its "rr" parameter
+        /// </summary>
+        /// <returns>number of requests</returns>
+        private int GetRemainingRequestCount()
+        {
+            return Math.Max(GetWaitingRequestCount() - 1, 0);
         }
 
         /// <summary>
@@ -927,44 +1107,47 @@ namespace CountlySDK.CountlyCommon
         private async Task<bool> UploadEvents()
         {
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'UploadEvents'");
+            List<CountlyEvent> eventsToSend = null;
+            int remainingRequests = 0;
+            CountlyUserDetails sentDetails = null;
+            string baseRequest = null;
+
             lock (sync) {
                 // Allow uploading in one thread only
-                if (uploadInProgress) {
+                if (LeaveToRunningUpload() || MergeRequestWaits()) {
                     return true;
+                }
+                if (IsHeldBack("UploadEvents", Events.Count)) {
+                    return false;
                 }
 
                 uploadInProgress = true;
-            }
 
-            int eventsCount;
-
-            lock (sync) {
-                eventsCount = Math.Min(15, Events.Count);
-            }
-
-            if (eventsCount > 0) {
-                List<CountlyEvent> eventsToSend = null;
-                lock (sync) {
-                    eventsToSend = Events.Take(eventsCount).ToList();
+                if (Events.Count > 0) {
+                    // the app key and the device ID are taken in the same step as the events, so that a change of them can not come in between
+                    eventsToSend = Events.Take(15).ToList();
                     eventsInFlight = eventsToSend;
+                    remainingRequests = GetRemainingRequestCount();
+                    sentDetails = TakeChangedUserDetails();
+                    baseRequest = requestHelper.BuildRequest(CurrentOwner());
                 }
+            }
 
-                TimeInstant timeInstant = timeHelper.GetUniqueInstant();
-                string sentAppKey = AppKey;
-                RequestResult requestResult = await Api.Instance.SendEvents(ServerUrl, requestHelper, GetRemainingRequestCount(), eventsToSend, (UserDetails.isChanged) ? UserDetails : null);
-                lock (sync) { eventsInFlight = null; }
+            if (eventsToSend != null) {
+                RequestResult requestResult = await Api.Instance.SendEvents(ServerUrl, baseRequest, remainingRequests, eventsToSend, sentDetails);
 
                 if (requestResult != null && requestResult.IsSuccess()) {
                     //if it's a successful or bad request, remove it from the queue
                     int eventsCountToUploadAgain = 0;
 
-                    UserDetails.isChanged = false;
+                    EndUserDetailsSend(true);
 
                     if (!Configuration.backendMode) {
                         SaveUserDetails();
                     }
 
                     lock (sync) {
+                        EndSend();
                         uploadInProgress = false;
 
                         try {
@@ -980,6 +1163,7 @@ namespace CountlySDK.CountlyCommon
 
                         }
                         eventsCountToUploadAgain = Events.Count;
+                        OnRequestSent(requestResult);
                     }
 
                     if (eventsCountToUploadAgain > 0) {
@@ -989,10 +1173,14 @@ namespace CountlySDK.CountlyCommon
                         return true;
                     }
                 } else {
+                    EndUserDetailsSend(false);
                     ReportFailedQueuedRequest(requestResult);
-                    uploadInProgress = false;
-                    if (AppKey != sentAppKey) {
-                        await MoveToRequestQueue(eventsToSend.Contains, exception => false, sentAppKey);
+                    lock (sync) {
+                        RequestOwner oldOwner = EndSend();
+                        if (oldOwner != null) {
+                            MoveToRequestQueue(eventsToSend.Contains, exception => false, oldOwner);
+                        }
+                        uploadInProgress = false;
                     }
                     return false;
                 }
@@ -1149,35 +1337,33 @@ namespace CountlySDK.CountlyCommon
         protected async Task<bool> UploadExceptions()
         {
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'UploadExceptions'");
+            ExceptionEvent exEvent = null;//the exception event that will be uploaded
+            string baseRequest = null;
+
             lock (sync) {
                 // Allow uploading in one thread only
-                if (uploadInProgress) {
+                if (LeaveToRunningUpload() || MergeRequestWaits()) {
                     return true;
+                }
+                if (IsHeldBack("UploadExceptions", Exceptions.Count)) {
+                    return false;
                 }
 
                 uploadInProgress = true;
-            }
 
-            int exceptionsCount;//how many exceptions are stored
-
-            lock (sync) {
-                exceptionsCount = Exceptions.Count;
+                if (Exceptions.Count > 0) {
+                    // the app key and the device ID are taken in the same step, see 'UploadEvents'
+                    exEvent = Exceptions[0];
+                    exceptionInFlight = exEvent;
+                    baseRequest = requestHelper.BuildRequest(CurrentOwner());
+                }
             }
 
             //if there is at least one exception stored, do the upload
-            if (exceptionsCount > 0) {
-                ExceptionEvent exEvent;//the exception event that will be uploaded
-                lock (sync) {
-                    exEvent = Exceptions[0];
-                    exceptionInFlight = exEvent;
-                }
-
+            if (exEvent != null) {
                 //do the exception upload
-                TimeInstant timeInstant = timeHelper.GetUniqueInstant();
                 exEvent.Name = UtilityHelper.TrimKey(exEvent.Name, Configuration.MaxKeyLength, null, null); // this is here because already saved exceptions need to be truncated too
-                string sentAppKey = AppKey;
-                RequestResult requestResult = await Api.Instance.SendException(ServerUrl, requestHelper, GetRemainingRequestCount(), exEvent);
-                lock (sync) { exceptionInFlight = null; }
+                RequestResult requestResult = await Api.Instance.SendException(ServerUrl, baseRequest, GetRemainingRequestCount(), exEvent);
 
                 //check if we got a response and that it was a success
                 if (requestResult != null && requestResult.IsSuccess()) {
@@ -1185,6 +1371,7 @@ namespace CountlySDK.CountlyCommon
                     int exceptionsCountToUploadAgain = 0;
 
                     lock (sync) {
+                        EndSend();
                         try {
                             Exceptions.Remove(exEvent);
                         } catch (Exception ex) {
@@ -1198,6 +1385,7 @@ namespace CountlySDK.CountlyCommon
 
                         exceptionsCountToUploadAgain = Exceptions.Count;
                         uploadInProgress = false;//mark that we have stoped upload
+                        OnRequestSent(requestResult);
                     }
 
                     if (exceptionsCountToUploadAgain > 0) {
@@ -1210,9 +1398,12 @@ namespace CountlySDK.CountlyCommon
                 } else {
                     //if the received response was not a success
                     ReportFailedQueuedRequest(requestResult);
-                    uploadInProgress = false;
-                    if (AppKey != sentAppKey) {
-                        await MoveToRequestQueue(queuedEvent => false, exception => exception == exEvent, sentAppKey);
+                    lock (sync) {
+                        RequestOwner oldOwner = EndSend();
+                        if (oldOwner != null) {
+                            MoveToRequestQueue(queuedEvent => false, exception => exception == exEvent, oldOwner);
+                        }
+                        uploadInProgress = false;
                     }
                     return false;
                 }
@@ -1233,6 +1424,9 @@ namespace CountlySDK.CountlyCommon
             if (!IsServerURLCorrect(ServerUrl)) { return false; }
             if (!IsConsentGiven(ConsentFeatures.Users)) { return true; }
 
+            int remainingRequests;
+            CountlyUserDetails sentDetails;
+            string baseRequest;
             lock (sync) {
                 //upload only when needed
                 if (!UserDetails.isChanged) {
@@ -1240,24 +1434,32 @@ namespace CountlySDK.CountlyCommon
                 }
 
                 // Allow uploading in one thread only
-                if (uploadInProgress) {
+                if (LeaveToRunningUpload() || MergeRequestWaits()) {
                     return true;
+                }
+                if (IsHeldBack("UploadUserDetails", 1)) {
+                    return false;
                 }
 
                 uploadInProgress = true;
+                remainingRequests = GetRemainingRequestCount();
+                sentDetails = TakeChangedUserDetails();
+                baseRequest = requestHelper.BuildRequest(CurrentOwner());
             }
 
-            TimeInstant timeInstant = timeHelper.GetUniqueInstant();
-            RequestResult requestResult = await Api.Instance.SendUserDetails(ServerUrl, requestHelper, GetRemainingRequestCount(), UserDetails);
+            RequestResult requestResult = await Api.Instance.SendUserDetails(ServerUrl, baseRequest, remainingRequests, sentDetails);
+            bool sent = requestResult != null && requestResult.IsSuccess();
 
             lock (sync) {
                 uploadInProgress = false;
+                EndUserDetailsSend(sent);
+                if (sent) {
+                    OnRequestSent(requestResult);
+                }
             }
 
-            if (requestResult != null && requestResult.IsSuccess()) {
+            if (sent) {
                 //if it's a successful or bad request, remove it from the queue              
-                UserDetails.isChanged = false;
-
                 if (!Configuration.backendMode) {
                     SaveUserDetails();
 
@@ -1268,6 +1470,34 @@ namespace CountlySDK.CountlyCommon
                 ReportFailedQueuedRequest(requestResult);
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Takes the changed user details for the request that is built next. A change after this call is not part of that
+        /// request, so it marks them as changed again and is sent with a later one.
+        /// </summary>
+        /// <returns>the user details, null when they have no change to send</returns>
+        private CountlyUserDetails TakeChangedUserDetails()
+        {
+            userDetailsInFlight = UserDetails.isChanged;
+            if (!userDetailsInFlight) {
+                return null;
+            }
+            UserDetails.isChanged = false;
+            return UserDetails;
+        }
+
+        /// <summary>
+        /// Ends the send of the user details that 'TakeChangedUserDetails' took, if any. When it failed they count as changed
+        /// again, so that a later request sends them.
+        /// </summary>
+        /// <param name="sent">whether the request with the user details succeeded</param>
+        private void EndUserDetailsSend(bool sent)
+        {
+            if (userDetailsInFlight && !sent) {
+                UserDetails.isChanged = true;
+            }
+            userDetailsInFlight = false;
         }
 
         /// <summary>
@@ -1504,6 +1734,10 @@ namespace CountlySDK.CountlyCommon
                 sessionUpdateInterval = 60;
                 AppVersion = null;
                 uploadInProgress = false;
+                ownerInFlight = null;
+                userDetailsInFlight = false;
+                sendingToTheEnd = false;
+                fetchSettingsAfterMerge = false;
 
                 //clear session things
                 startTime = new DateTime();
@@ -1527,6 +1761,7 @@ namespace CountlySDK.CountlyCommon
                 if (moduleHealthCheck != null) { moduleHealthCheck.UnregisterHooks(); }
                 moduleHealthCheck = null;
                 ModuleHealthCheck.ClearPending();
+                requestBackoff.Stop();
                 UtilityHelper.LogListenerHook = null;
             }
             if (clearStorage) {
@@ -1915,6 +2150,8 @@ namespace CountlySDK.CountlyCommon
             }
 
             await DeviceData.InitDeviceId((DeviceIdMethodInternal)config.deviceIdMethod, config.developerProvidedDeviceId);
+            // makes the device ID when none was given, because later it is read while a lock is held
+            await DeviceData.GetDeviceId();
 
             if (!Configuration.backendMode) {
                 lock (sync) {
@@ -1937,6 +2174,12 @@ namespace CountlySDK.CountlyCommon
             moduleServerConfig.InitializeServerConfig(config);
             sessionUpdateInterval = Configuration.sessionUpdateInterval;
 
+            // created before the consent is sent, so that a slow or failed answer to that request is counted
+            string hcAppVersion = (config.MetricOverride != null && config.MetricOverride.ContainsKey("_app_version"))
+                ? config.MetricOverride["_app_version"] : config.appVersion;
+            moduleHealthCheck = new ModuleHealthCheck(requestHelper, () => ServerUrl, config.healthCheckDisabled, hcAppVersion, HealthAreaAllowed);
+            moduleHealthCheck.RegisterHooks();
+
             startTime = DateTime.Now;
 
             //consent related
@@ -1949,11 +2192,6 @@ namespace CountlySDK.CountlyCommon
             moduleFeedback = new ModuleFeedback(requestHelper, () => ServerUrl);
             moduleContent = new ModuleContent(requestHelper, () => ServerUrl);
 
-            string hcAppVersion = (config.MetricOverride != null && config.MetricOverride.ContainsKey("_app_version"))
-                ? config.MetricOverride["_app_version"] : config.appVersion;
-            moduleHealthCheck = new ModuleHealthCheck(requestHelper, () => ServerUrl, config.healthCheckDisabled, hcAppVersion, HealthAreaAllowed);
-            moduleHealthCheck.RegisterHooks();
-
             UtilityHelper.CountlyLogging("[CountlyBase] Finished 'InitBase'");
 
             await OnInitComplete();
@@ -1962,6 +2200,24 @@ namespace CountlySDK.CountlyCommon
                 moduleBackendMode = new ModuleBackendMode(this);
                 SessionTimerStart();
             }
+        }
+
+        /// <summary>
+        /// The time between two session updates in milliseconds, cut to the longest one a session timer can hold
+        /// </summary>
+        internal int SessionUpdateIntervalMs()
+        {
+            return TimerIntervalMs(sessionUpdateInterval);
+        }
+
+        /// <summary>
+        /// Converts the interval of a timer to milliseconds, cut to the longest one that every timer can hold, about 24 days
+        /// </summary>
+        /// <param name="seconds">length of the interval</param>
+        /// <returns>milliseconds</returns>
+        internal static int TimerIntervalMs(int seconds)
+        {
+            return (int)Math.Min(seconds * 1000L, int.MaxValue);
         }
 
         /// <summary>
@@ -2191,24 +2447,18 @@ namespace CountlySDK.CountlyCommon
 
         /// <summary>
         /// Queues everything recorded so far under the current device ID and app key, before one of them changes: the end of the
-        /// running view, the events and crash reports, the pending user details and the end of the running session. An event or
-        /// a crash report that is being sent is left out.
+        /// running view, the events and crash reports, the pending user details and the end of the running session. What is
+        /// being sent is left to 'KeepOwnerOfRecordedData'.
         /// </summary>
         private async Task QueueDataOfCurrentUser()
         {
-            reportViewDuration();
-            await MoveToRequestQueue(recordedEvent => eventsInFlight == null || !eventsInFlight.Contains(recordedEvent), exception => exception != exceptionInFlight, AppKey);
-            UserDetails.Save();
-            if (!Configuration.autoSendUserDetails && UserDetails.isChanged && IsConsentGiven(ConsentFeatures.Users)) {
-                UserDetails.isChanged = false;
-                SaveUserDetails();
-                await AddUserDetailsRequest(RequestHelper.Json(UserDetails));
-            }
-            await RecordCustomModifiers();
+            await QueueRecordedData();
             if (sessionRunning) {
                 moduleHealthCheck?.RecordUsage("sessions", "end:a");
                 await EndSessionInternal();
             }
+            // the app may have recorded more meanwhile
+            await QueueUserDetails();
         }
 
         /// <summary>
@@ -2266,7 +2516,16 @@ namespace CountlySDK.CountlyCommon
                 lock (sync) { userChangesInProgress++; }
                 try {
                     await QueueDataOfCurrentUser();
-                    await DeviceData.SetPreferredDeviceIdMethod(DeviceIdMethodInternal.developerSupplied, newDeviceId);
+                    // the next save or, from the file, the next start of the app sends them whole, so the new user would get them too
+                    UserDetails.Clear();
+                    SaveUserDetails();
+
+                    Task idStored;
+                    lock (sync) {
+                        KeepOwnerOfRecordedData();
+                        idStored = DeviceData.SetPreferredDeviceIdMethod(DeviceIdMethodInternal.developerSupplied, newDeviceId);
+                    }
+                    await idStored;
                     if (consentRequired) {
                         await RemoveAllConsentInternal();
                     }
@@ -2279,20 +2538,34 @@ namespace CountlySDK.CountlyCommon
                 }
             } else {
                 //need server merge, therefore send special request
-                //change device ID
-                await DeviceData.SetPreferredDeviceIdMethod(DeviceIdMethodInternal.developerSupplied, newDeviceId);
-
                 //create the required merge request
                 Dictionary<string, object> requestParams =
                     new Dictionary<string, object> { { "old_device_id", oldId } };
 
-                string request = await requestHelper.BuildRequest(requestParams);
+                string request = requestHelper.BuildRequest(new RequestOwner(AppKey, new DeviceId(newDeviceId, DeviceIdMethodInternal.developerSupplied)), requestParams);
 
+                Task idStored;
+                lock (sync) {
+                    // queued in the same step as the ID changes, so that an upload in progress sends nothing with the new ID before it
+                    _ = AddRequest(request, true);
+                    if (MergeRequestWaits()) {
+                        // requests that do not wait for a pause would overtake it
+                        requestBackoff.Stop();
+                    }
 
-
-                //add the request to queue and upload it
-                await AddRequest(request, true);
+                    //change device ID
+                    idStored = DeviceData.SetPreferredDeviceIdMethod(DeviceIdMethodInternal.developerSupplied, newDeviceId);
+                }
+                await idStored;
                 await Upload();
+            }
+
+            lock (sync) {
+                // a merge request that could not be sent yet goes first, see 'MergeRequestWaits', but with networking off only new settings let it go
+                fetchSettingsAfterMerge = MergeRequestWaits() && moduleServerConfig != null && moduleServerConfig.GetNetworkingEnabled();
+                if (fetchSettingsAfterMerge) {
+                    return;
+                }
             }
 
             if (moduleServerConfig != null) { await moduleServerConfig.FetchServerConfig(); }
@@ -2343,6 +2616,7 @@ namespace CountlySDK.CountlyCommon
                 ServerUrl = newServerUrl;
             }
             UtilityHelper.CountlyLogging("[CountlyBase] ChangeServerUrl, server URL changed to [" + newServerUrl + "]");
+            EndBackoff();
 
             await SendCatchUpRequests();
         }
@@ -2378,6 +2652,7 @@ namespace CountlySDK.CountlyCommon
             try {
                 await QueueDataOfCurrentUser();
                 lock (sync) {
+                    KeepOwnerOfRecordedData();
                     AppKey = appKey;
                 }
             } finally {
@@ -2462,7 +2737,10 @@ namespace CountlySDK.CountlyCommon
 
         /// <summary>
         /// Starts sending the stored requests, events and crash reports right away, without waiting for the next session
-        /// update. Nothing is sent while the SDK behavior settings turn networking off.
+        /// update. Nothing is sent while the SDK behavior settings turn networking off, or during a pause after a slow
+        /// server answer. In backend mode a pause ends and none starts until the queue is sent: the queue is only in memory,
+        /// so an app calls this before it ends and gives the requests time to go out, because while another upload is at work
+        /// the call returns before everything is sent.
         /// </summary>
         public async Task AttemptToSendStoredRequests()
         {
@@ -2472,6 +2750,9 @@ namespace CountlySDK.CountlyCommon
 
             if (Configuration.backendMode) {
                 moduleBackendMode?.OnTimer();
+                lock (sync) { sendingToTheEnd = StoredRequests.Count > 0; }
+                // last, because the uploads of the pooled events can start a pause before the line above
+                requestBackoff.Stop();
             }
             await Upload();
         }
@@ -2546,37 +2827,110 @@ namespace CountlySDK.CountlyCommon
         }
 
         /// <summary>
-        /// Moves the queued events and crash reports that the conditions select into the request queue, as requests with
-        /// the given app key, so that they go to that app whatever the app key is when they are sent
+        /// Returns the app key and the device ID that requests are sent with now
+        /// </summary>
+        private RequestOwner CurrentOwner()
+        {
+            return new RequestOwner(AppKey, DeviceData.GetDeviceId().Result);
+        }
+
+        /// <summary>
+        /// Makes the recorded events and crash reports keep the current app key and device ID: what waits is moved into the
+        /// request queue, and what is being sent follows when its send fails. Called with sync held, the last time in the
+        /// same step as the app key or the device ID changes, so that nothing recorded before is left behind.
+        /// </summary>
+        private void KeepOwnerOfRecordedData()
+        {
+            RequestOwner owner = CurrentOwner();
+            MoveToRequestQueue(recordedEvent => eventsInFlight == null || !eventsInFlight.Contains(recordedEvent), exception => exception != exceptionInFlight, owner);
+            if (ownerInFlight == null && (eventsInFlight != null || exceptionInFlight != null)) {
+                ownerInFlight = owner;
+            }
+        }
+
+        /// <summary>
+        /// Marks that the events or the crash report are not being sent any more. Called with sync held.
+        /// </summary>
+        /// <returns>the owner that 'KeepOwnerOfRecordedData' kept for them meanwhile, null when they belong to the current one</returns>
+        private RequestOwner EndSend()
+        {
+            eventsInFlight = null;
+            exceptionInFlight = null;
+            RequestOwner owner = ownerInFlight;
+            ownerInFlight = null;
+            return owner;
+        }
+
+        /// <summary>
+        /// Ends the running view and moves the recorded events, crash reports and user details into the request queue, so
+        /// that they keep the app key and the device ID they were recorded with
+        /// </summary>
+        private async Task QueueRecordedData()
+        {
+            reportViewDuration();
+            lock (sync) {
+                KeepOwnerOfRecordedData();
+            }
+            await QueueUserDetails();
+        }
+
+        /// <summary>
+        /// Moves the user details and custom property modifiers that are not sent yet into the request queue, also those the
+        /// app has not saved yet
+        /// </summary>
+        private async Task QueueUserDetails()
+        {
+            if (UserDetails.hasUnsavedChanges) {
+                UserDetails.Save();
+            }
+            lock (sync) {
+                // details that are being sent are queued too: when their send fails, they must not be sent for a new user
+                if (!Configuration.autoSendUserDetails && (UserDetails.isChanged || userDetailsInFlight) && IsConsentGiven(ConsentFeatures.Users)) {
+                    // also while the SDK behavior settings turn tracking off, see 'MoveToRequestQueue'
+                    StoredRequests.Enqueue(new StoredRequest(requestHelper.BuildRequest(CurrentOwner(), new Dictionary<string, object> { { "user_details", RequestHelper.Json(UserDetails) } })));
+                    _ = SaveStoredRequests();
+                    userDetailsInFlight = false;
+                    UserDetails.isChanged = false;
+                    SaveUserDetails();
+                }
+            }
+            await RecordCustomModifiers();
+        }
+
+        /// <summary>
+        /// Moves the queued events and crash reports that the conditions select into the request queue, also while the SDK
+        /// behavior settings turn tracking off, because they were recorded before. Called with sync held.
         /// </summary>
         /// <param name="takeEvent">selects the events to move</param>
         /// <param name="takeException">selects the crash reports to move</param>
-        /// <param name="appKey">app key of the requests</param>
-        private async Task MoveToRequestQueue(Func<CountlyEvent, bool> takeEvent, Func<ExceptionEvent, bool> takeException, string appKey)
+        /// <param name="owner">the app key and the device ID they are sent with</param>
+        private void MoveToRequestQueue(Func<CountlyEvent, bool> takeEvent, Func<ExceptionEvent, bool> takeException, RequestOwner owner)
         {
-            List<CountlyEvent> events;
-            List<ExceptionEvent> exceptions;
-            lock (sync) {
-                events = Events.Where(takeEvent).ToList();
-                exceptions = Exceptions.Where(takeException).ToList();
-                foreach (CountlyEvent movedEvent in events) {
-                    Events.Remove(movedEvent);
-                }
-                foreach (ExceptionEvent movedException in exceptions) {
-                    Exceptions.Remove(movedException);
-                }
-                if (events.Count > 0) { SaveEvents(); }
-                if (exceptions.Count > 0) { SaveExceptions(); }
+            List<CountlyEvent> events = Events.Where(takeEvent).ToList();
+            List<ExceptionEvent> exceptions = Exceptions.Where(takeException).ToList();
+            if (events.Count == 0 && exceptions.Count == 0) {
+                return;
             }
 
             // 15 events per request, as 'UploadEvents' sends them
             for (int i = 0; i < events.Count; i += 15) {
-                string eventsJson = RequestHelper.Json(events.Skip(i).Take(15).ToList());
-                await AddRequest(WithAppKey(await requestHelper.BuildRequest(), appKey) + "&events=" + UtilityHelper.EncodeDataForURL(eventsJson));
+                string eventsJson = RequestHelper.Json(events.GetRange(i, Math.Min(15, events.Count - i)));
+                StoredRequests.Enqueue(new StoredRequest(requestHelper.BuildRequest(owner, new Dictionary<string, object> { { "events", eventsJson } })));
             }
 
             foreach (ExceptionEvent exception in exceptions) {
-                await AddRequest(WithAppKey(await requestHelper.BuildRequest(), appKey) + "&crash=" + UtilityHelper.EncodeDataForURL(RequestHelper.Json(exception)));
+                StoredRequests.Enqueue(new StoredRequest(requestHelper.BuildRequest(owner, new Dictionary<string, object> { { "crash", RequestHelper.Json(exception) } })));
+            }
+
+            // the request queue is saved first and once: an app that ends in between finds the data in one of the files
+            _ = SaveStoredRequests();
+            if (events.Count > 0) {
+                Events.RemoveAll(new Predicate<CountlyEvent>(takeEvent));
+                SaveEvents();
+            }
+            if (exceptions.Count > 0) {
+                Exceptions.RemoveAll(new Predicate<ExceptionEvent>(takeException));
+                SaveExceptions();
             }
         }
 

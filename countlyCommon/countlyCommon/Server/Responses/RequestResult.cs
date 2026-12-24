@@ -8,6 +8,16 @@ namespace CountlySDK.CountlyCommon.Server.Responses
         public string responseText = null;
         public int responseCode = -1;
 
+        /// <summary>
+        /// The server URL the request was sent to
+        /// </summary>
+        public string serverUrl;
+
+        /// <summary>
+        /// Milliseconds from sending the request until its whole answer arrived, on the clock of the backoff
+        /// </summary>
+        public long answerMs;
+
         public bool IsSuccess()
         {
             if (!(responseCode >= 200 && responseCode < 300)) {

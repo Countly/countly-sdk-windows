@@ -29,8 +29,8 @@ namespace CountlySDK.CountlyCommon
     {
         internal const string serverConfigFilename = "server_config.xml";
 
-        private static readonly string[] BoolKeys = { "tracking", "networking", "cr", "log", "st", "vt", "cet", "crt", "lt", "ecz", "rcz" };
-        private static readonly string[] PositiveIntKeys = { "rqs", "eqs", "sui", "scui", "lkl", "lvs", "lsv", "lbc", "ltlpt", "ltl", "upcl" };
+        private static readonly string[] BoolKeys = { "tracking", "networking", "cr", "log", "st", "vt", "cet", "crt", "lt", "ecz", "rcz", "bom" };
+        private static readonly string[] PositiveIntKeys = { "rqs", "eqs", "sui", "scui", "lkl", "lvs", "lsv", "lbc", "ltlpt", "ltl", "upcl", "bom_at", "bom_ra", "bom_d" };
         // Listing filters (string arrays) + journey trigger events.
         private static readonly string[] StringArrayKeys = { "eb", "ew", "upb", "upw", "sb", "sw", "jte", "jtv" };
         // Per-event segmentation filters (objects mapping event name -> array of segmentation keys).
@@ -43,6 +43,8 @@ namespace CountlySDK.CountlyCommon
         private const int ContentZoneIntervalMin = 15;
         // Drop-old-request time in hours; 0 disables the feature.
         private const string DropOldRequestTimeKey = "dort";
+        // Share of the maximum request queue size up to which a slow answer pauses the queue, above 0 and at most 1.
+        private const string BackoffQueuePercentageKey = "bom_rqp";
 
         private readonly RequestHelper requestHelper;
         private readonly Func<string> ServerUrl;
@@ -81,6 +83,13 @@ namespace CountlySDK.CountlyCommon
         private int currentDropOldRequestTime = 0;
         private int currentUserPropertyCacheLimit = 100;
 
+        // Request queue backoff: on/off, accepted answer time in seconds, queue share, request age in hours, pause in seconds.
+        private bool currentBackoffEnabled = true;
+        private int currentBackoffAcceptedTimeout = 10;
+        private double currentBackoffQueuePercentage = 0.5;
+        private int currentBackoffRequestAge = 24;
+        private int currentBackoffDuration = 60;
+
         // SBS self-refresh interval in HOURS (server-tunable via 'scui'). Default 4h.
         private int currentServerConfigUpdateInterval = 4;
 
@@ -118,6 +127,21 @@ namespace CountlySDK.CountlyCommon
         internal int GetDropOldRequestTimeHours() { lock (configLock) { return currentDropOldRequestTime; } }
 
         internal int GetUserPropertyCacheLimit() { lock (configLock) { return currentUserPropertyCacheLimit; } }
+
+        /// <summary>Whether a slow answer may pause the request queue ("bom").</summary>
+        internal bool GetBackoffEnabled() { lock (configLock) { return currentBackoffEnabled; } }
+
+        /// <summary>The answer time in seconds from which a queued request counts as slow ("bom_at").</summary>
+        internal int GetBackoffAcceptedTimeoutSeconds() { lock (configLock) { return currentBackoffAcceptedTimeout; } }
+
+        /// <summary>The share of the maximum request queue size up to which a slow answer pauses the queue ("bom_rqp").</summary>
+        internal double GetBackoffQueuePercentage() { lock (configLock) { return currentBackoffQueuePercentage; } }
+
+        /// <summary>The age in hours up to which a slowly answered request pauses the queue ("bom_ra").</summary>
+        internal int GetBackoffRequestAgeHours() { lock (configLock) { return currentBackoffRequestAge; } }
+
+        /// <summary>How many seconds the request queue is paused ("bom_d").</summary>
+        internal int GetBackoffDurationSeconds() { lock (configLock) { return currentBackoffDuration; } }
 
         internal bool IsEventKeyAllowed(string key) { lock (configLock) { return IsAllowedByFilter(key, eventFilter, eventFilterIsWhitelist); } }
 
@@ -264,6 +288,11 @@ namespace CountlySDK.CountlyCommon
                 if (c["rcz"] != null) { currentRefreshContentZone = c["rcz"].Value<bool>(); }
                 if (c[DropOldRequestTimeKey] != null) { currentDropOldRequestTime = c[DropOldRequestTimeKey].Value<int>(); }
                 if (c["upcl"] != null) { currentUserPropertyCacheLimit = c["upcl"].Value<int>(); }
+                if (c["bom"] != null) { currentBackoffEnabled = c["bom"].Value<bool>(); }
+                if (c["bom_at"] != null) { currentBackoffAcceptedTimeout = c["bom_at"].Value<int>(); }
+                if (c[BackoffQueuePercentageKey] != null) { currentBackoffQueuePercentage = c[BackoffQueuePercentageKey].Value<double>(); }
+                if (c["bom_ra"] != null) { currentBackoffRequestAge = c["bom_ra"].Value<int>(); }
+                if (c["bom_d"] != null) { currentBackoffDuration = c["bom_d"].Value<int>(); }
                 if (c["eb"] != null) { eventFilter = ExtractStringSet(c["eb"]); eventFilterIsWhitelist = false; } else if (c["ew"] != null) { eventFilter = ExtractStringSet(c["ew"]); eventFilterIsWhitelist = true; }
                 if (c["upb"] != null) { userPropertyFilter = ExtractStringSet(c["upb"]); userPropertyFilterIsWhitelist = false; } else if (c["upw"] != null) { userPropertyFilter = ExtractStringSet(c["upw"]); userPropertyFilterIsWhitelist = true; }
                 if (c["sb"] != null) { segmentationFilter = ExtractStringSet(c["sb"]); segmentationFilterIsWhitelist = false; } else if (c["sw"] != null) { segmentationFilter = ExtractStringSet(c["sw"]); segmentationFilterIsWhitelist = true; }
@@ -333,6 +362,18 @@ namespace CountlySDK.CountlyCommon
             return c != null && c.HasValues;
         }
 
+        /// <summary>Reads a whole number setting, which the SDK keeps as an int.</summary>
+        /// <returns>the number, null when the value is no whole number or does not fit an int</returns>
+        private static int? WholeNumber(JToken val)
+        {
+            if (val.Type != JTokenType.Integer) { return null; }
+            try {
+                return (int)val;
+            } catch (OverflowException) {
+                return null;
+            }
+        }
+
         /// <summary>Keeps only known keys with valid types/ranges; drops (and logs) the rest.</summary>
         private JObject Sanitize(JObject c)
         {
@@ -347,18 +388,25 @@ namespace CountlySDK.CountlyCommon
                         ModuleHealthCheck.Track("w121");
                     }
                 } else if (Array.IndexOf(PositiveIntKeys, key) >= 0) {
-                    if (val.Type == JTokenType.Integer && val.Value<long>() > 0) { result[key] = val; } else {
+                    if (WholeNumber(val) > 0) { result[key] = val; } else {
                         UtilityHelper.CountlyLogging("[ModuleServerConfig] Sanitize, dropping invalid positive-int key: " + key, LogLevel.WARNING);
                         ModuleHealthCheck.Track("w121");
                     }
                 } else if (key == ContentZoneIntervalKey) {
-                    if (val.Type == JTokenType.Integer && val.Value<long>() >= ContentZoneIntervalMin) { result[key] = val; } else {
+                    if (WholeNumber(val) >= ContentZoneIntervalMin) { result[key] = val; } else {
                         UtilityHelper.CountlyLogging("[ModuleServerConfig] Sanitize, dropping invalid content zone interval (must be an integer >= " + ContentZoneIntervalMin + "): " + key, LogLevel.WARNING);
                         ModuleHealthCheck.Track("w121");
                     }
                 } else if (key == DropOldRequestTimeKey) {
-                    if (val.Type == JTokenType.Integer && val.Value<long>() >= 0) { result[key] = val; } else {
+                    if (WholeNumber(val) >= 0) { result[key] = val; } else {
                         UtilityHelper.CountlyLogging("[ModuleServerConfig] Sanitize, dropping invalid non-negative-int key: " + key, LogLevel.WARNING);
+                        ModuleHealthCheck.Track("w121");
+                    }
+                } else if (key == BackoffQueuePercentageKey) {
+                    bool isNumber = val.Type == JTokenType.Integer || val.Type == JTokenType.Float;
+                    double share = isNumber ? (double)val : 0;
+                    if (share > 0 && share <= 1) { result[key] = val; } else {
+                        UtilityHelper.CountlyLogging("[ModuleServerConfig] Sanitize, dropping invalid queue share (must be a number above 0 and at most 1): " + key, LogLevel.WARNING);
                         ModuleHealthCheck.Track("w121");
                     }
                 } else if (Array.IndexOf(StringArrayKeys, key) >= 0) {
@@ -463,6 +511,9 @@ namespace CountlySDK.CountlyCommon
 
             MergeAndPersist(env);
             ApplyEffectiveConfig();
+            if (!GetBackoffEnabled()) {
+                Countly.Instance.EndBackoff();
+            }
             return true;
         }
 
@@ -529,7 +580,7 @@ namespace CountlySDK.CountlyCommon
         private void StartTimer()
         {
             StopTimer();
-            long intervalMs = (long)currentServerConfigUpdateInterval * 60L * 60L * 1000L;
+            long intervalMs = Math.Min(currentServerConfigUpdateInterval * 60L * 60L * 1000L, RequestBackoff.MaxTimerMs);
             refreshTimer = new System.Threading.Timer(OnTimerTick, null, intervalMs, intervalMs);
         }
 

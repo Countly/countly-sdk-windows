@@ -671,11 +671,79 @@
             Saves user details info to the storage
             </summary>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.StartUpdateTimer">
+            <summary>
+            Starts the update timer, unless it runs already. It runs from the app's "SessionBegin" to its "SessionEnd",
+            also while no session is running: without the "sessions" consent it still sends the stored data.
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.StopUpdateTimer">
+            <summary>
+            Stops the update timer
+            </summary>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.Upload">
             <summary>
             Upload sessions, events &amp; exception queues
             </summary>
-            <returns>True if success</returns>
+            <returns>True if success, false when an upload failed or data waits for the end of a pause after a slow answer</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.LeaveToRunningUpload">
+            <summary>
+            Tells whether another upload is at work. What the caller came for is then left to that one, which looks at the
+            queues once more before it ends. Called with sync held.
+            </summary>
+            <returns>true when the caller has nothing to do</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.MergeRequestWaits">
+            <summary>
+            Tells whether a device ID change with merge is not sent yet; called with sync held. Until it is, only stored
+            requests are sent: with anything else under the new device ID the server would create the new user first, and the
+            merge would then join two users instead of moving one.
+            </summary>
+            <returns>true while a merge request is in the queue</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.FetchSettingsAfterMerge">
+            <summary>
+            Fetches the SDK behavior settings that a device ID change with merge has put off, once its merge request has left
+            the queue: sent, or removed without being sent
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.IsHeldBack(System.String,System.Int32)">
+            <summary>
+            Tells whether something waits that may not be sent now, because the request queue is paused after a slow answer;
+            called with sync held
+            </summary>
+            <param name="caller">name of the upload method, for the log line</param>
+            <param name="waiting">how much waits for the upload method, 0 when it has nothing to send</param>
+            <returns>true while the pause holds it back</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.OnRequestSent(CountlySDK.CountlyCommon.Server.Responses.RequestResult,System.String)">
+            <summary>
+            Counts a request that was sent from the queues, and pauses them when its answer was slow. Called with sync held,
+            so no other upload sends before the pause starts.
+            </summary>
+            <param name="answer">the answer of the request</param>
+            <param name="storedRequest">the text of the request when it came from storage, so it can be old. Null when it was built right before it was sent</param>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.StartBackoffIfSlow(CountlySDK.CountlyCommon.Server.Responses.RequestResult,System.String)">
+            <summary>
+            Pauses the request queue after a request with recorded data succeeded, when its answer was slow, few requests
+            are left in the queue and the request is recent. A request answered in time ends the current series of
+            backoffs. Called with sync held.
+            </summary>
+            <param name="answer">the answer of the request</param>
+            <param name="storedRequest">the text of the request when it came from storage, so it can be old. Null when it was built right before it was sent</param>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.EndBackoff">
+            <summary>
+            Ends a running pause of the request queue, because its reason is gone, and sends the queue
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.OnBackoffEnded">
+            <summary>
+            Sends the queue again once a pause of the request queue has ended by itself
+            </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.UploadSessions">
             <summary>
@@ -801,6 +869,19 @@
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.IsReservedEventKey(System.String)">
             <summary>SDK-internal events ("[CLY]_" prefixed) are not custom events, so the 'cet' gate must not block them.</summary>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.GetWaitingRequestCount">
+            <summary>
+            Counts the requests it takes to send everything that waits: stored requests, sessions, crash reports, events in
+            requests of 15, and changed user details
+            </summary>
+            <returns>number of requests</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.GetRemainingRequestCount">
+            <summary>
+            Counts the requests that are left after the one that is sent now, for its "rr" parameter
+            </summary>
+            <returns>number of requests</returns>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.UploadEvents">
             <summary>
             Uploads event queue to Countly server
@@ -869,6 +950,20 @@
             Uploads user details
             </summary>
             <returns>true if details are successfully uploaded, false otherwise</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.TakeChangedUserDetails">
+            <summary>
+            Takes the changed user details for the request that is built next. A change after this call is not part of that
+            request, so it marks them as changed again and is sent with a later one.
+            </summary>
+            <returns>the user details, null when they have no change to send</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.EndUserDetailsSend(System.Boolean)">
+            <summary>
+            Ends the send of the user details that 'TakeChangedUserDetails' took, if any. When it failed they count as changed
+            again, so that a later request sends them.
+            </summary>
+            <param name="sent">whether the request with the user details succeeded</param>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.ReportFailedQueuedRequest(CountlySDK.CountlyCommon.Server.Responses.RequestResult)">
             <summary>
@@ -970,6 +1065,18 @@
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.IsRequestTooOld(System.String,System.Int64)">
             <summary>Reads the 'timestamp' parameter (unix ms) out of a request string; unparsable requests are kept.</summary>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.SessionUpdateIntervalMs">
+            <summary>
+            The time between two session updates in milliseconds, cut to the longest one a session timer can hold
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.TimerIntervalMs(System.Int32)">
+            <summary>
+            Converts the interval of a timer to milliseconds, cut to the longest one that every timer can hold, about 24 days
+            </summary>
+            <param name="seconds">length of the interval</param>
+            <returns>milliseconds</returns>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.OnInitComplete">
             <summary>
             Run session startup logic and start timer with the specified interval
@@ -988,9 +1095,21 @@
             </summary>
             <returns></returns>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.SessionsCanBeTracked">
+            <summary>
+            Whether sessions can be tracked now: the "sessions" consent is given and the SDK behavior settings allow session
+            tracking. A manual session call out of order is reported only then, as it would be ignored anyway otherwise.
+            </summary>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.SessionBeginInternal">
             <summary>
             Begins a session, for the app or for the SDK itself, and starts the session update timer
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.SendStoredData">
+            <summary>
+            Does what a session call does besides its session request: keeps the health check counters, saves the pending user
+            details and sends the stored data
             </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.SessionUpdate(System.Int32)">
@@ -1004,6 +1123,18 @@
             End tracking a session
             </summary>
             <returns></returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.QueueDataOfCurrentUser">
+            <summary>
+            Queues everything recorded so far under the current device ID and app key, before one of them changes: the end of the
+            running view, the events and crash reports, the pending user details and the end of the running session. What is
+            being sent is left to 'KeepOwnerOfRecordedData'.
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.ContinueAfterUserChange">
+            <summary>
+            After a device ID or app key change: begins a session if the app has one going on, and sends the queued requests
+            </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.ChangeDeviceId(System.String,System.Boolean)">
             <summary>
@@ -1062,7 +1193,10 @@
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.AttemptToSendStoredRequests">
             <summary>
             Starts sending the stored requests, events and crash reports right away, without waiting for the next session
-            update. Nothing is sent while the SDK behavior settings turn networking off.
+            update. Nothing is sent while the SDK behavior settings turn networking off, or during a pause after a slow
+            server answer. In backend mode a pause ends and none starts until the queue is sent: the queue is only in memory,
+            so an app calls this before it ends and gives the requests time to go out, because while another upload is at work
+            the call returns before everything is sent.
             </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.CanRun(System.String,System.Boolean)">
@@ -1097,20 +1231,56 @@
             <param name="appKey">app key to set</param>
             <returns>the request with the app key</returns>
         </member>
-        <member name="M:CountlySDK.CountlyCommon.CountlyBase.MoveToRequestQueue(System.Func{CountlySDK.Entities.CountlyEvent,System.Boolean},System.Func{CountlySDK.Entities.ExceptionEvent,System.Boolean},System.String)">
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.CurrentOwner">
             <summary>
-            Moves the queued events and crash reports that the conditions select into the request queue, as requests with
-            the given app key, so that they go to that app whatever the app key is when they are sent
+            Returns the app key and the device ID that requests are sent with now
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.KeepOwnerOfRecordedData">
+            <summary>
+            Makes the recorded events and crash reports keep the current app key and device ID: what waits is moved into the
+            request queue, and what is being sent follows when its send fails. Called with sync held, the last time in the
+            same step as the app key or the device ID changes, so that nothing recorded before is left behind.
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.EndSend">
+            <summary>
+            Marks that the events or the crash report are not being sent any more. Called with sync held.
+            </summary>
+            <returns>the owner that 'KeepOwnerOfRecordedData' kept for them meanwhile, null when they belong to the current one</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.QueueRecordedData">
+            <summary>
+            Ends the running view and moves the recorded events, crash reports and user details into the request queue, so
+            that they keep the app key and the device ID they were recorded with
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.QueueUserDetails">
+            <summary>
+            Moves the user details and custom property modifiers that are not sent yet into the request queue, also those the
+            app has not saved yet
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.MoveToRequestQueue(System.Func{CountlySDK.Entities.CountlyEvent,System.Boolean},System.Func{CountlySDK.Entities.ExceptionEvent,System.Boolean},CountlySDK.CountlyCommon.Helpers.RequestOwner)">
+            <summary>
+            Moves the queued events and crash reports that the conditions select into the request queue, also while the SDK
+            behavior settings turn tracking off, because they were recorded before. Called with sync held.
             </summary>
             <param name="takeEvent">selects the events to move</param>
             <param name="takeException">selects the crash reports to move</param>
-            <param name="appKey">app key of the requests</param>
+            <param name="owner">the app key and the device ID they are sent with</param>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.SendCatchUpRequests">
             <summary>
             Brings a server or app that is new to this device up to date: sends the consent state while consent is required,
             fetches the SDK behavior settings and downloads the remote config values when automatic download triggers are enabled
             </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.AddConsentRequest(System.Collections.Generic.Dictionary{CountlySDK.CountlyCommon.CountlyBase.ConsentFeatures,System.Boolean})">
+            <summary>
+            Queues a request with the given consent values, without sending it
+            </summary>
+            <param name="updatedConsentChanges">consent of each feature</param>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.RecordView(System.String)">
             <summary>
@@ -1339,7 +1509,8 @@
         <member name="M:CountlySDK.CountlyCommon.Entities.CountlyConfigBase.SetMaxRequestQueueSize(System.Int32)">
             <summary>
             Sets maximum size of the request queue, default value is 1000
-            This will currently works for only backend mode
+            The queue is cut to this size only in backend mode. In both modes, a slow server answer starts a pause only when at
+            most a share of this size waits at that moment; a pause that has started goes on while the queue fills up
             </summary>
             <param name="requestQueueMaxSize">new request queue size</param> 
             <returns>Config for the call chaining</returns>
@@ -1654,10 +1825,34 @@
         <member name="M:CountlySDK.CountlyCommon.ContentParser.ParseContentResponse(System.String)">
             <summary>Parses a /o/sdk/content response; returns null if it has no usable content.</summary>
         </member>
+        <member name="T:CountlySDK.CountlyCommon.Helpers.RequestOwner">
+            <summary>
+            The app and the user that a request belongs to
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.Helpers.RequestOwner.#ctor(System.String,CountlySDK.CountlyCommon.Entities.DeviceId)">
+            <summary>
+            Creates the owner of a request
+            </summary>
+            <param name="appKey">key of the app</param>
+            <param name="deviceId">device ID of the user, with its type</param>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.Helpers.RequestHelper.GetAppKey">
             <summary>
             Returns the app key the requests are built with now
             </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.Helpers.RequestHelper.GetOwner">
+            <summary>
+            Returns the app key and the device ID the requests are built with now
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.Helpers.RequestHelper.GetBaseParams(CountlySDK.CountlyCommon.Helpers.RequestOwner)">
+            <summary>
+            Returns the parameters that every request has, for the given owner
+            </summary>
+            <param name="owner">app key and device ID to use</param>
+            <returns>a new dictionary with a timestamp of its own</returns>
         </member>
         <member name="M:CountlySDK.CountlyCommon.Helpers.RequestHelper.BuildRequest(System.Collections.Generic.IDictionary{System.String,System.Object})">
             <summary>
@@ -1666,6 +1861,14 @@
             </summary>
             <param name="queryParams"></param>
             <returns></returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.Helpers.RequestHelper.BuildRequest(CountlySDK.CountlyCommon.Helpers.RequestOwner,System.Collections.Generic.IDictionary{System.String,System.Object})">
+            <summary>
+            Builds a request for the given owner, whatever the app key and the device ID are now
+            </summary>
+            <param name="owner">app key and device ID to use</param>
+            <param name="queryParams">parameters to add to the ones that every request has</param>
+            <returns>the request</returns>
         </member>
         <member name="M:CountlySDK.CountlyCommon.Helpers.RequestHelper.BuildQueryString(System.Collections.Generic.IDictionary{System.String,System.Object})">
             <summary>
@@ -1841,6 +2044,16 @@
             <param name="customHeaders"></param>
             <param name="compressedBody">the gzip-compressed body to send instead of requestData, or null</param>
             <returns></returns>
+        </member>
+        <member name="F:CountlySDK.CountlyCommon.Server.Responses.RequestResult.serverUrl">
+            <summary>
+            The server URL the request was sent to
+            </summary>
+        </member>
+        <member name="F:CountlySDK.CountlyCommon.Server.Responses.RequestResult.answerMs">
+            <summary>
+            Milliseconds from sending the request until its whole answer arrived, on the clock of the backoff
+            </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.Server.Responses.RequestResult.IsJsonAnswer">
             <summary>
@@ -2143,6 +2356,17 @@
             <param name="code">log code</param>
             <returns>the count, 0 when not counted</returns>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.ModuleHealthCheck.LogBackoff">
+            <summary>
+            Counts a backoff of the request queue and lengthens the current series of backoffs, keeping the longest
+            series. Counts the "w320" log code, and "w321" when the backoff follows another one.
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.ModuleHealthCheck.LogAnsweredInTime">
+            <summary>
+            Ends the current series of backoffs, when a queued request was answered in time
+            </summary>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.ModuleHealthCheck.LogFailedNetworkRequest(System.Int32,System.String)">
             <summary>
             Keeps the status code and the answer of the last queued request the server answered with a failure.
@@ -2289,6 +2513,21 @@
             <param name="keys">The keys to exit; null or empty exits all tests.</param>
             <returns>A task that represents the asynchronous exit operation.</returns>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.ModuleServerConfig.GetBackoffEnabled">
+            <summary>Whether a slow answer may pause the request queue ("bom").</summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.ModuleServerConfig.GetBackoffAcceptedTimeoutSeconds">
+            <summary>The answer time in seconds from which a queued request counts as slow ("bom_at").</summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.ModuleServerConfig.GetBackoffQueuePercentage">
+            <summary>The share of the maximum request queue size up to which a slow answer pauses the queue ("bom_rqp").</summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.ModuleServerConfig.GetBackoffRequestAgeHours">
+            <summary>The age in hours up to which a slowly answered request pauses the queue ("bom_ra").</summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.ModuleServerConfig.GetBackoffDurationSeconds">
+            <summary>How many seconds the request queue is paused ("bom_d").</summary>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.ModuleServerConfig.GetContentTriggers">
             <summary>The content triggers the server sent, null when it sent none or an invalid value, or when they are turned off.</summary>
         </member>
@@ -2329,6 +2568,10 @@
         <member name="M:CountlySDK.CountlyCommon.ModuleServerConfig.ValidateEnvelope(Newtonsoft.Json.Linq.JObject)">
             <summary>Envelope is valid iff it has v, t, and a non-empty c object.</summary>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.ModuleServerConfig.WholeNumber(Newtonsoft.Json.Linq.JToken)">
+            <summary>Reads a whole number setting, which the SDK keeps as an int.</summary>
+            <returns>the number, null when the value is no whole number or does not fit an int</returns>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.ModuleServerConfig.Sanitize(Newtonsoft.Json.Linq.JObject)">
             <summary>Keeps only known keys with valid types/ranges; drops (and logs) the rest.</summary>
         </member>
@@ -2359,6 +2602,64 @@
             When a fetch carries filters of one type, the stored filters of the opposite type are
             removed so a server-side switch between blacklists and whitelists fully replaces the old set.
             </summary>
+        </member>
+        <member name="T:CountlySDK.CountlyCommon.RequestBackoff">
+            <summary>
+            The pause of the request queue after a slow server answer. It is kept in memory only, and ends by itself
+            once its duration has passed.
+            </summary>
+        </member>
+        <member name="F:CountlySDK.CountlyCommon.RequestBackoff.SystemClockMs">
+            <summary>
+            Milliseconds of a clock that only moves forward, unaffected by changes of the device time
+            </summary>
+        </member>
+        <member name="F:CountlySDK.CountlyCommon.RequestBackoff.clockMs">
+            <summary>
+            The clock the pause and the answer times are measured with, in milliseconds
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.RequestBackoff.NowMs">
+            <summary>
+            The current time of the backoff clock
+            </summary>
+            <returns>milliseconds</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.RequestBackoff.IsPaused">
+            <summary>
+            Tells whether the request queue is paused now, and ends a pause whose duration has passed
+            </summary>
+            <returns>true while the queue may not be sent</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.RequestBackoff.Start(System.Int32,System.Action)">
+            <summary>
+            Pauses the request queue for the given duration, after which it is sent again by itself
+            </summary>
+            <param name="durationSeconds">length of the pause, at least 1 second; a longer one than MaxTimerMs is cut to it</param>
+            <param name="resume">sends the queue again once the pause has ended by itself</param>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.RequestBackoff.Stop">
+            <summary>
+            Ends a pause without sending anything
+            </summary>
+            <returns>true when there was a pause, also one that has just run out and was not noticed yet, so that the queue still waits</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.RequestBackoff.Dispose">
+            <summary>
+            Standard disposal entry point for the timer: ends a pause like Stop
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.RequestBackoff.EndPause">
+            <summary>
+            Ends the pause and stops its timer; called with backoffLock held
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.RequestBackoff.OnPauseElapsed(System.Object,System.Action)">
+            <summary>
+            Ends the pause once its duration has passed and sends the queue again
+            </summary>
+            <param name="pause">the pause the timer was started for</param>
+            <param name="resume">sends the queue again</param>
         </member>
         <member name="T:CountlySDK.Segmentation">
             <summary>

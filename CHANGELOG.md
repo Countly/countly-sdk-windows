@@ -1,4 +1,6 @@
 ## XX.XX.XX
+* Added a backoff mechanism. When the server answers a queued request slowly, the SDK pauses sending the request queue for a while, so a struggling server gets time to recover. Recording goes on, and sending starts again by itself. It is set in SDK behavior settings.
+
 * Mitigated an issue where sessions were sent without the "sessions" consent while consent was required. A session the app began without the consent now begins once the consent is given, unless the app ended it first.
 * Mitigated an issue where a device ID change without merge began a session that the app had already ended.
 * "SessionBegin" while a session is running is now ignored instead of sending another begin_session. It, and "SessionUpdate" or "SessionEnd" without a running session, now log a warning and are counted in the SDK health check.
@@ -14,6 +16,13 @@
 * Mitigated an issue where a text cut at a length limit could end with half of an emoji. On .NET Framework, recording it threw an exception, and no more data was sent until the next start. Such an emoji is now left out, and half of one in a text from the app is replaced.
 * Mitigated an issue where, on .NET Framework, data of 65,520 characters or more could not be sent. Recording such an event or crash threw an exception, such user details were dropped, and in backend mode the app crashed.
 * Mitigated an issue where an "&" or a "+" in a value damaged the request. With an "&" in a user detail, such as a picture URL with two parameters, all user details of that request were lost, and a "+" arrived as a space.
+* Mitigated an issue where events, crash reports and user details that waited to be sent were credited to the new user after a device ID change without merge.
+* Mitigated an issue where, after a device ID change without merge, user details that were already sent were sent again for the new user at the next start of the app, or with "DisableAutoSendUserDetails" at the next save. Such a change now empties the user details.
+* Mitigated an issue where, with "DisableAutoSendUserDetails", user details saved while a request was being sent were not sent until the next change.
+* Mitigated an issue where custom user properties added with "UserDetails.Custom" after the first save were not sent until another user detail changed.
+* Mitigated an issue where a very large number in SDK behavior settings made the init, the start of a session or, in backend mode, the first event fail, at every later start too. A number above 2147483647 is now ignored, and an interval longer than a timer can hold is shortened.
+* Mitigated an issue where a device ID change with merge could send events and fetch the SDK behavior settings with the new device ID before the merge request.
+* Mitigated an issue where an upload could stop before everything was sent, when the app recorded new data while a slow server answered. The rest waited for the next upload.
 
 ## 26.12.0
 * Added content triggers. While the content zone is entered, an event, view, session, user property, recorded exception or consent change that starts a journey or campaign with content now requests that content immediately. Turn them off with "DisableAutoContentTriggers()" on the config.

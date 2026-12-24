@@ -53,8 +53,7 @@ namespace CountlySDK.CountlyCommon
 
             if (perAppKeyEventCache.TryGetValue(appKey, out Dictionary<string, List<CountlyEvent>> appSpecificEvents)) {
                 if (!appSpecificEvents.TryGetValue(deviceId, out events)) {
-                    events = new List<CountlyEvent>(eventCacheSize);
-                    appSpecificEvents[deviceId] = events;
+                    events = InitEventList(appKey, deviceId);
                 }
 
                 if (events.Count() >= eventCacheSize) {
@@ -72,7 +71,7 @@ namespace CountlySDK.CountlyCommon
 
         private List<CountlyEvent> InitEventList(string appKey, string deviceId)
         {
-            List<CountlyEvent> events = new List<CountlyEvent>(eventCacheSize);
+            List<CountlyEvent> events = new List<CountlyEvent>();
             perAppKeyEventCache[appKey][deviceId] = events;
             return events;
         }

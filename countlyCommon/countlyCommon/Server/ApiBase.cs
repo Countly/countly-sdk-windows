@@ -41,7 +41,7 @@ namespace CountlySDK.CountlyCommon.Server
             return await Call(serverUrl, string.Format("{0}{1}&rr={2}", sessionEvent.Content, userDetailsJson, rr));
         }
 
-        public async Task<RequestResult> SendEvents(string serverUrl, RequestHelper requestHelper, int rr, List<CountlyEvent> events, CountlyUserDetails userDetails = null)
+        public async Task<RequestResult> SendEvents(string serverUrl, string baseRequest, int rr, List<CountlyEvent> events, CountlyUserDetails userDetails = null)
         {
             string eventsJson = RequestHelper.Json(events);
 
@@ -51,16 +51,16 @@ namespace CountlySDK.CountlyCommon.Server
                 userDetailsJson = "&user_details=" + UtilityHelper.EncodeDataForURL(RequestHelper.Json(userDetails));
             }
 
-            return await Call(serverUrl, string.Format("{0}&events={1}{2}&rr={3}", await requestHelper.BuildRequest(), UtilityHelper.EncodeDataForURL(eventsJson), userDetailsJson, rr));
+            return await Call(serverUrl, string.Format("{0}&events={1}{2}&rr={3}", baseRequest, UtilityHelper.EncodeDataForURL(eventsJson), userDetailsJson, rr));
         }
 
-        public async Task<RequestResult> SendException(string serverUrl, RequestHelper requestHelper, int rr, ExceptionEvent exception)
+        public async Task<RequestResult> SendException(string serverUrl, string baseRequest, int rr, ExceptionEvent exception)
         {
             string exceptionJson = UtilityHelper.EncodeDataForURL(RequestHelper.Json(exception));
-            return await Call(serverUrl, string.Format("{0}&crash={1}&rr={2}", await requestHelper.BuildRequest(), exceptionJson, rr));
+            return await Call(serverUrl, string.Format("{0}&crash={1}&rr={2}", baseRequest, exceptionJson, rr));
         }
 
-        public async Task<RequestResult> SendUserDetails(string serverUrl, RequestHelper requestHelper, int rr, CountlyUserDetails userDetails = null)
+        public async Task<RequestResult> SendUserDetails(string serverUrl, string baseRequest, int rr, CountlyUserDetails userDetails = null)
         {
             string userDetailsJson = string.Empty;
 
@@ -68,7 +68,7 @@ namespace CountlySDK.CountlyCommon.Server
                 userDetailsJson = UtilityHelper.EncodeDataForURL(RequestHelper.Json(userDetails));
             }
 
-            return await Call(serverUrl, string.Format("{0}&user_details={1}&rr={2}", await requestHelper.BuildRequest(), userDetailsJson, rr));
+            return await Call(serverUrl, string.Format("{0}&user_details={1}&rr={2}", baseRequest, userDetailsJson, rr));
         }
 
         public async Task<RequestResult> SendUserPicture(string serverUrl, RequestHelper requestHelper, int rr, Stream imageStream, CountlyUserDetails userDetails = null)
@@ -243,7 +243,11 @@ namespace CountlySDK.CountlyCommon.Server
             }
 
             try {
+                // measured here, as the caller can go on much later when its thread is busy
+                long sentAtMs = Countly.Instance.requestBackoff.NowMs();
                 RequestResult requestResult = await RequestAsync(url, requestData, imageData, customNetworkRequestHeaders, compressedBody);
+                requestResult.answerMs = Countly.Instance.requestBackoff.NowMs() - sentAtMs;
+                requestResult.serverUrl = address;
                 // a queued request is accepted with a "result", a direct one with any JSON answer
                 if (compressedBody != null && requestResult.responseCode != -1 && !(endpoint == sdkEndpoint ? requestResult.IsSuccess() : requestResult.IsJsonAnswer())) {
                     BlockRequestCompression();

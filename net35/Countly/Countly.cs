@@ -151,7 +151,7 @@ namespace CountlySDK
         protected override void SessionTimerStart()
         {
             Timer = new DispatcherTimer();
-            Timer.Interval = TimeSpan.FromSeconds(sessionUpdateInterval);
+            Timer.Interval = TimeSpan.FromMilliseconds(SessionUpdateIntervalMs());
             Timer.Tick += UpdateSession;
             Timer.Start();
         }

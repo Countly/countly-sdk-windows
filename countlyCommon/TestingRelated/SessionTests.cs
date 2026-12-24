@@ -6,6 +6,7 @@ using System.Web;
 using CountlySDK;
 using CountlySDK.CountlyCommon.Entities;
 using CountlySDK.Entities;
+using CountlySDK.Helpers;
 using Newtonsoft.Json.Linq;
 using Xunit;
 using static CountlySDK.CountlyCommon.CountlyBase;
@@ -728,6 +729,37 @@ namespace TestProject_common
                 var next = Countly.Instance.RecordView("second");
                 end.Wait();
                 next.Wait();
+                Countly.Instance.RecordView("third").Wait();
+
+                DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+                while (Countly.Instance.Events.Count > 0 && DateTime.UtcNow < deadline) {
+                    System.Threading.Thread.Sleep(20);
+                }
+                Assert.Equal(new List<string> { "first", "second" }, EndedViews(server));
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        /// <summary>
+        /// A view that starts while a device ID or app key change records the end of the running view keeps its own end, and
+        /// the view before it ends once.
+        /// </summary>
+        public void ViewStartedDuringUserChange_EveryViewEndsOnce(bool changeAppKey)
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.Init(MockServerConfig(server, false)).Wait();
+                Countly.Instance.RecordView("first").Wait();
+
+                bool started = false;
+                UtilityHelper.LogListenerHook = (message, _) => {
+                    if (!started && message.Contains("Calling 'RecordEventInternal'")) {
+                        started = true;
+                        Countly.Instance.RecordView("second").Wait();
+                    }
+                };
+                (changeAppKey ? Countly.Instance.ChangeAppKey("NEW_APP_KEY") : Countly.Instance.ChangeDeviceId("new-device-id")).Wait();
                 Countly.Instance.RecordView("third").Wait();
 
                 DateTime deadline = DateTime.UtcNow.AddSeconds(10);
