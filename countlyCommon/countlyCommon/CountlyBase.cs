@@ -2171,11 +2171,21 @@ namespace CountlySDK.CountlyCommon
         }
 
         /// <summary>
-        /// The time between two session updates in milliseconds, cut to the longest one a session timer can hold, about 24 days
+        /// The time between two session updates in milliseconds, cut to the longest one a session timer can hold
         /// </summary>
         internal int SessionUpdateIntervalMs()
         {
-            return (int)Math.Min(sessionUpdateInterval * 1000L, int.MaxValue);
+            return TimerIntervalMs(sessionUpdateInterval);
+        }
+
+        /// <summary>
+        /// Converts the interval of a timer to milliseconds, cut to the longest one that every timer can hold, about 24 days
+        /// </summary>
+        /// <param name="seconds">length of the interval</param>
+        /// <returns>milliseconds</returns>
+        internal static int TimerIntervalMs(int seconds)
+        {
+            return (int)Math.Min(seconds * 1000L, int.MaxValue);
         }
 
         /// <summary>

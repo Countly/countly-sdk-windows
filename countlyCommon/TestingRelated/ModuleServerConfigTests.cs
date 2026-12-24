@@ -1593,6 +1593,23 @@ namespace TestProject_common
 
         [Fact]
         /// <summary>
+        /// A content zone interval longer than a timer can hold is cut too: the second content request comes after weeks, not
+        /// after a second.
+        /// </summary>
+        public void ContentZoneInterval_LongerThanATimerCanHold_IsCut()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                InitForBackoff(server, "{\"c\":{\"czi\":2147483647}}");
+                Countly.Instance.SetContentDisplay(new EmptyDisplay());
+                Countly.Instance.Content().EnterContentZone();
+                WaitUpTo15Seconds(() => server.Requests.Any(r => r.Path.StartsWith("/o/sdk/content")));
+                Thread.Sleep(2500);
+                Assert.Single(server.Requests.Where(r => r.Path.StartsWith("/o/sdk/content")));
+            }
+        }
+
+        [Fact]
+        /// <summary>
         /// Intervals longer than a timer can hold are cut to the longest one it can, so the init and the session start complete.
         /// </summary>
         public void Intervals_LongerThanATimerCanHold_AreCut()

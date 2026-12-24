@@ -66,7 +66,7 @@ namespace CountlySDK.CountlyCommon
                 _shouldFetch = true;
                 _waitForDelay = 0;
                 _categories = categories;   // remember for RefreshContentZone
-                int periodMs = Math.Max(1000, Countly.Instance.Configuration.ContentZoneTimerInterval * 1000);
+                int periodMs = Math.Max(1000, TimerIntervalMs(Countly.Instance.Configuration.ContentZoneTimerInterval));
                 if (_timer == null) {
                     _timer = new System.Threading.Timer(OnTick, categories, StartDelayMs, periodMs);
                 } else {
