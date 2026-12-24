@@ -594,6 +594,7 @@ namespace CountlySDK.CountlyCommon
             UtilityHelper.CountlyLogging("[CountlyBase] StartBackoffIfSlow, the server answered in [" + answer.answerMs + "] ms, pausing the request queue for [" + durationSeconds + "] seconds", LogLevel.WARNING);
             requestBackoff.Start(durationSeconds, OnBackoffEnded);
             healthCheck?.LogBackoff();
+            healthCheck?.SaveState();
         }
 
         /// <summary>

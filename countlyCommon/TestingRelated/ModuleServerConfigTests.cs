@@ -908,6 +908,22 @@ namespace TestProject_common
         }
 
         [Fact]
+        /// <summary>A pause after the last request of a run is reported by the health check of the next run.</summary>
+        public void Backoff_BeforeTheAppEnds_IsCountedInTheNextRun()
+        {
+            using (MockHttpServer server = SlowServer(10)) {
+                InitForBackoff(server, "{\"c\":{}}");
+                EnqueueNamed("r1", true);
+                Countly.Instance.Upload().Wait();
+                Assert.True(Countly.Instance.requestBackoff.IsPaused());
+
+                Countly.Instance.HaltInternal(false).Wait();
+                InitForBackoff(server, "{\"c\":{}}");
+                Assert.Equal(1, Countly.Instance.moduleHealthCheck.Snapshot().bom);
+            }
+        }
+
+        [Fact]
         /// <summary>The largest backoff duration the server can send pauses for the longest time a timer allows instead of failing.</summary>
         public void Backoff_LargestDuration_PausesForTheLongestAllowedTime()
         {
