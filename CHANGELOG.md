@@ -7,7 +7,7 @@
 * Mitigated an issue where a running session was not ended when the SDK behavior settings had turned session tracking off.
 * Mitigated an issue where the SDK could keep the earlier choice when a consent was changed back right away, and where removing the "sessions" consent ended the session only after the server had answered.
 * Mitigated an issue where the consent given in the config was ignored at the first start when only the SDK behavior settings require consent.
-* Mitigated an issue where a view that started right after "SessionEnd" could lose its duration, and the view before it could end twice.
+* Mitigated an issue where the duration of every second view was not sent, because the end of a view that started while the view before it was being ended was lost. A view could also end twice at the end of a session.
 * Mitigated an issue where a content zone interval of 15 seconds, set with "ContentZoneTimerInterval" or in SDK behavior settings, was ignored. 15 seconds is the smallest valid interval.
 * Mitigated an issue where events sent by content were recorded without their duration, which left the average visible time of in-app messages and the average completion time of surveys empty.
 
