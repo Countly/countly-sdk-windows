@@ -42,6 +42,8 @@ namespace CountlySDK.CountlyCommon.Entities.EntityBase
         internal delegate void UserDetailsChangedEventHandler();
         internal bool manualUserDetailsSave = true;
         private bool isUserPropertiesChanged = false;
+        // the app has changed something since the last save. Unlike 'isUserPropertiesChanged' this leaves out what the SDK itself sets, when it shortens the values or restores them
+        internal bool hasUnsavedChanges;
 
         // Static because DataContractSerializer skips field initializers on the instance it restores from storage
         private static readonly object modifiersLock = new object();
@@ -316,6 +318,7 @@ namespace CountlySDK.CountlyCommon.Entities.EntityBase
                 return;
             }
             isUserPropertiesChanged = false;
+            hasUnsavedChanges = false;
             NotifyDetailsChanged();
         }
 
@@ -522,6 +525,7 @@ namespace CountlySDK.CountlyCommon.Entities.EntityBase
         {
             UtilityHelper.CountlyLogging("[Countly] [CountlyUserDetailsBase] SaveInternal, manualUserDetailsSave: [" + manualUserDetailsSave + "], if true will not call upload immediately");
             isUserPropertiesChanged = true;
+            hasUnsavedChanges = hasUnsavedChanges || isNotificationEnabled;
             if (!manualUserDetailsSave) {
                 NotifyDetailsChanged();
             }
@@ -541,6 +545,7 @@ namespace CountlySDK.CountlyCommon.Entities.EntityBase
             Gender = null;
             isChanged = false;
             isUserPropertiesChanged = false;
+            hasUnsavedChanges = false;
         }
 
         /// <summary>

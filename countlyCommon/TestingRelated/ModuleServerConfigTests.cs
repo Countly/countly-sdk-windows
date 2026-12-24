@@ -1405,6 +1405,30 @@ namespace TestProject_common
             }
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        /// <summary>
+        /// With "DisableAutoSendUserDetails" a device ID change without merge sends the user details again only when the app has
+        /// changed them after the last save, and nothing when the app has never set any.
+        /// </summary>
+        public void ChangeDeviceId_WithoutMerge_UnchangedUserDetailsAreNotSentAgain(bool sentBefore)
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                InitForBackoff(server, "{\"c\":{}}", autoSendUserDetails: false);
+                if (sentBefore) {
+                    Countly.UserDetails.Name = "old_name";
+                    Countly.UserDetails.Save();
+                    WaitUpTo15Seconds(() => server.Requests.Any(r => r.Body.Contains("old_name")) && !Countly.Instance.uploadInProgress);
+                }
+
+                Countly.Instance.ChangeDeviceId("new_user").Wait();
+                WaitUpTo15Seconds(() => !Countly.Instance.uploadInProgress);
+                Countly.Instance.Upload().Wait();
+                Assert.Equal(sentBefore ? 1 : 0, server.Requests.Count(r => r.Params.ContainsKey("user_details")));
+            }
+        }
+
         [Fact]
         /// <summary>User details of a request that failed are sent again with the next one.</summary>
         public void UserDetails_OfAFailedRequest_AreSentAgain()
@@ -1421,6 +1445,26 @@ namespace TestProject_common
                 Countly.Instance.Upload().Wait();
                 Assert.Equal(2, server.Requests.Count(r => r.Body.Contains("sent_twice")));
                 Assert.False(Countly.UserDetails.isChanged);
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// With "DisableAutoSendUserDetails" every save sends the user details whole, also when nothing changed, so an app can
+        /// give them to another server.
+        /// </summary>
+        public void ChangeServerUrl_UserDetailsSavedAgain_ReachTheNewServer()
+        {
+            using (MockHttpServer oldServer = new MockHttpServer())
+            using (MockHttpServer newServer = new MockHttpServer()) {
+                InitForBackoff(oldServer, "{\"c\":{}}", autoSendUserDetails: false);
+                Countly.UserDetails.Name = "known_name";
+                Countly.UserDetails.Save();
+                WaitUpTo15Seconds(() => oldServer.Requests.Any(r => r.Body.Contains("known_name")) && !Countly.Instance.uploadInProgress);
+
+                Countly.Instance.ChangeServerUrl(newServer.Url).Wait();
+                Countly.UserDetails.Save();
+                Assert.Equal("{\"name\":\"known_name\"}", LastRequestWith(newServer, "known_name").Params["user_details"]);
             }
         }
 

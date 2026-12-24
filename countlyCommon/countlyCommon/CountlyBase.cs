@@ -2749,7 +2749,9 @@ namespace CountlySDK.CountlyCommon
             lock (sync) {
                 KeepOwnerOfRecordedData();
             }
-            UserDetails.Save();
+            if (UserDetails.hasUnsavedChanges) {
+                UserDetails.Save();
+            }
             if (!Configuration.autoSendUserDetails && (UserDetails.isChanged || userDetailsInFlight) && IsConsentGiven(ConsentFeatures.Users)) {
                 // details that are being sent are queued too: when their send fails, they must not be sent for a new user
                 userDetailsInFlight = false;
