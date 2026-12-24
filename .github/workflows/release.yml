@@ -46,7 +46,9 @@ jobs:
       token_service: ${{ steps.plan.outputs.token_service }}
       audience: ${{ steps.plan.outputs.audience }}
       announce: ${{ steps.plan.outputs.announce }}
-      changelog: ${{ steps.plan.outputs.changelog }}
+      changelog_url: ${{ steps.notes.outputs.changelog_url }}
+      discord_notes: ${{ steps.notes.outputs.discord_notes }}
+      slack_notes: ${{ steps.notes.outputs.slack_notes }}
     steps:
       - name: Production releases run on a tag
         if: env.TARGET == 'production' && github.ref_type != 'tag'
@@ -88,6 +90,9 @@ jobs:
         run: python3 .github/release/release.py check-branch --plan plan.json --commit "$GITHUB_SHA"
       - name: Version numbers match the tag
         run: python3 .github/release/release.py check-sources --plan plan.json
+      - name: Release notes from the changelog
+        id: notes
+        run: python3 .github/release/release.py notes --plan plan.json
       - name: The version is not on the feed yet
         run: python3 .github/release/release.py check-absent --plan plan.json
       - name: Required checks passed on the tag commit
@@ -236,24 +241,37 @@ jobs:
     needs: [plan, verify]
     if: needs.plan.outputs.announce == 'true'
     runs-on: ubuntu-24.04
+    strategy:
+      # Each channel has its own job, so "Re-run failed jobs" repeats only the announcement that was refused.
+      fail-fast: false
+      matrix:
+        channel: [Slack, Discord]
     permissions:
       contents: read
     env:
       TAG: ${{ needs.plan.outputs.tag }}
       RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.plan.outputs.tag }}
     steps:
-      - name: Read the release notes
+      # Needed even when the changelog has the notes: it stops the announcement of a release that was deleted.
+      - name: Read the release
         id: release
+        # Without a limit, an address that never answers holds the run for six hours.
+        timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
+          # Slack drops a longer text without an error, and the Discord action cuts its text at 4096.
+          LIMIT: ${{ matrix.channel == 'Slack' && 2300 || 3800 }}
         run: |
           delimiter="EOF_$(openssl rand -hex 16)"
           {
             echo "body<<$delimiter"
-            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq 'if (.body | length) > (env.LIMIT | tonumber) then .body[0:(env.LIMIT | tonumber)] + "\n..." else .body end'
             echo "$delimiter"
           } >> "$GITHUB_OUTPUT"
       - name: Slack
+        if: matrix.channel == 'Slack'
+        # The action tries again for five minutes, so a limit of five would cut off its last try.
+        timeout-minutes: 10
         uses: slackapi/slack-github-action@dcb1066f776dd043e64d0e8ba94ca15cc7e1875d # v4.0.0
         with:
           errors: true
@@ -264,16 +282,21 @@ jobs:
               "repository": "${{ github.repository }}",
               "tag_name": "${{ env.TAG }}",
               "actor": ${{ toJSON(inputs.requested_by || github.actor) }},
-              "body": ${{ toJSON(steps.release.outputs.body) }},
+              "body": ${{ toJSON(needs.plan.outputs.slack_notes || steps.release.outputs.body) }},
               "html_url": "${{ env.RELEASE_URL }}"
             }
       - name: Discord
+        if: matrix.channel == 'Discord'
+        timeout-minutes: 5
         uses: sarisia/actions-status-discord@eb045afee445dc055c18d3d90bd0f244fd062708 # v1.16.0
         with:
           webhook: ${{ secrets.DISCORD_WEBHOOK_URL }}
           nodetail: true
+          # By default the action hides a refused announcement behind a green run.
+          nofail: false
           title: New ${{ github.repository }} version ${{ env.TAG }} published by ${{ inputs.requested_by || github.actor }}
           description: |
             Release URL: ${{ env.RELEASE_URL }}
-            Click [here](${{ github.server_url }}/${{ github.repository }}/blob/${{ env.TAG }}/${{ needs.plan.outputs.changelog }}) to view the change log.
-            `${{ steps.release.outputs.body }}`
+            Click [here](${{ needs.plan.outputs.changelog_url }}) to view the change log.
+
+            ${{ needs.plan.outputs.discord_notes || steps.release.outputs.body }}

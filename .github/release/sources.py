@@ -67,6 +67,25 @@ def release_notes(repo_root, plan, config):
     return notes, problems
 
 
+def clip_notes(notes, limit, tail):
+    """The notes cut to fit in limit characters together with tail, which then ends them; notes that fit are returned
+    unchanged. They are cut after a whole line, or after a word when that would leave more than half of the room empty.
+    A code block that the cut would leave open is left out, unless that would leave more than half of the room empty."""
+    if len(notes) <= limit:
+        return notes
+    room = limit - len(tail) - 1
+    cut = notes.rfind("\n", 0, room + 1)
+    if cut < room // 2:
+        cut = notes.rfind(" ", room // 2, room + 1)
+    if cut < 0:
+        cut = room
+    if notes.count("```", 0, cut) % 2:
+        before_block = notes.rfind("\n", room // 2, notes.rfind("```", 0, cut))
+        if before_block > 0:
+            cut = before_block
+    return f"{notes[:cut].rstrip()}\n{tail}"
+
+
 def changelog_section(text, heading):
     """The lines under the '## <heading>' heading of a changelog, up to the next '## ' heading outside a fenced code
     block, without the blank lines around them; None when the changelog has no such heading."""
@@ -77,7 +96,7 @@ def changelog_section(text, heading):
     section = []
     fenced = False
     for line in lines[start + 1:]:
-        if line.lstrip().startswith("```"):
+        if line.count("```") % 2:
             fenced = not fenced
         elif not fenced and line.startswith("## "):
             break
