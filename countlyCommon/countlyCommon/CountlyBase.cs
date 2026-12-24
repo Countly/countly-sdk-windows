@@ -1518,18 +1518,15 @@ namespace CountlySDK.CountlyCommon
 
             UserDetails.isNotificationEnabled = true;
 
+            if (!Configuration.backendMode) {
+                SaveUserDetails();
+            }
+
             UtilityHelper.CountlyLogging("[Countly] OnUserDetailsChanged, autoSendUserDetails: [" + Configuration.autoSendUserDetails + "], if true they will be added to the RQ");
 
             if (Configuration.autoSendUserDetails) {
                 await RecordUserDetails();
-            }
-
-            if (!Configuration.backendMode) {
-                // after the request queue took the details: from the file they would be sent again after a restart, maybe for another user
-                SaveUserDetails();
-            }
-
-            if (!Configuration.autoSendUserDetails) {
+            } else {
                 await RecordCustomModifiers();
                 await Upload();
             }
@@ -2395,11 +2392,9 @@ namespace CountlySDK.CountlyCommon
                     // the app may have recorded more while the session end was sent
                     await QueueUserDetails();
                 }
-                if (!Configuration.autoSendUserDetails) {
-                    // these stay after a send and are sent whole every time, so the new user would get them too
-                    UserDetails.Clear();
-                    SaveUserDetails();
-                }
+                // the next save or, from the file, the next start of the app sends them whole, so the new user would get them too
+                UserDetails.Clear();
+                SaveUserDetails();
 
                 Task idStored;
                 lock (sync) {

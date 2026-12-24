@@ -1470,13 +1470,14 @@ namespace TestProject_common
         }
 
         [Theory]
-        [InlineData(true)]
-        [InlineData(false)]
+        [InlineData(true, false)]
+        [InlineData(false, false)]
+        [InlineData(true, true)]
         /// <summary>
-        /// User details that are in the request queue, or sent from it, are not sent again from their own file: after a device
-        /// ID change without merge and a new start of the app the new user would get them.
+        /// User details can be read again after a restart of the app, until a device ID change without merge: it empties them
+        /// and their file, so that the new user does not get them, whether the app starts again after the change or before it.
         /// </summary>
-        public void UserDetails_RestartAfterADeviceIdChange_NotSentForTheNewUser(bool sentBeforeTheRestart)
+        public void UserDetails_RestartAndDeviceIdChange_NotSentForTheNewUser(bool sentBeforeTheRestart, bool restartBeforeTheChange)
         {
             bool down = !sentBeforeTheRestart;
             using (MockHttpServer server = new MockHttpServer(null, _ => down ? 503 : 200)) {
@@ -1484,7 +1485,9 @@ namespace TestProject_common
                 Countly.UserDetails.Email = "mail_of_the_old_user";
                 Countly.UserDetails.Save();
                 Countly.Instance.Upload().Wait();
-                Countly.Instance.ChangeDeviceId("new_user").Wait();
+                if (!restartBeforeTheChange) {
+                    Countly.Instance.ChangeDeviceId("new_user").Wait();
+                }
                 Countly.Instance.HaltInternal(false).Wait();
 
                 down = false;
@@ -1494,6 +1497,11 @@ namespace TestProject_common
                 cc.DisableHealthCheck();
                 cc.DisableSDKBehaviorSettingsUpdates();
                 Countly.Instance.Init(cc).Wait();
+                if (restartBeforeTheChange) {
+                    Assert.Equal("mail_of_the_old_user", Countly.UserDetails.Email);
+                    Countly.Instance.ChangeDeviceId("new_user").Wait();
+                }
+                Assert.Null(Countly.UserDetails.Email);
                 Countly.RecordEvent("event_of_the_new_user").Wait();
                 Countly.Instance.Upload().Wait();
 
