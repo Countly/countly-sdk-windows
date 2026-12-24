@@ -109,6 +109,32 @@ namespace TestProject_common
         }
 
         [Fact]
+        /// <summary>
+        /// Every view is sent with its duration once the next one starts, also a view that started while the end of the one
+        /// before it was still being sent.
+        /// </summary>
+        public async Task RecordView_EveryViewIsSentWithItsDuration()
+        {
+            using (MockHttpServer server = new MockHttpServer(_ => { Thread.Sleep(20); return null; })) {
+                await Countly.Instance.Init(ConfigWithServer(server));
+
+                string[] names = { "Home", "Cart", "Checkout", "Done" };
+                for (int i = 0; i < names.Length; i++) {
+                    await Countly.Instance.RecordView(names[i]);
+                    await WaitForSentViews(server, 2 * i + 1);
+                    await Task.Delay(50);
+                }
+
+                List<CountlyEvent> views = SentViews(server);
+                AssertViewStart(views[0], "Home", "start", "1");
+                for (int i = 1; i < names.Length; i++) {
+                    AssertViewEnd(views[2 * i - 1], names[i - 1]);
+                    AssertViewStart(views[2 * i], names[i]);
+                }
+            }
+        }
+
+        [Fact]
         /// <summary>The reserved keys "name", "visit", "start" and "segment" in the given segmentation are ignored.</summary>
         public async Task RecordViewWithSegmentation_ReservedKeys_AreIgnored()
         {
