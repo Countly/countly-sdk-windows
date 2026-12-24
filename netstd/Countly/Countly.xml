@@ -671,6 +671,17 @@
             Saves user details info to the storage
             </summary>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.StartUpdateTimer">
+            <summary>
+            Starts the update timer, unless it runs already. It runs from the app's "SessionBegin" to its "SessionEnd",
+            also while no session is running: without the "sessions" consent it still sends the stored data.
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.StopUpdateTimer">
+            <summary>
+            Stops the update timer
+            </summary>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.Upload">
             <summary>
             Upload sessions, events &amp; exception queues
@@ -1084,9 +1095,21 @@
             </summary>
             <returns></returns>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.SessionsCanBeTracked">
+            <summary>
+            Whether sessions can be tracked now: the "sessions" consent is given and the SDK behavior settings allow session
+            tracking. A manual session call out of order is reported only then, as it would be ignored anyway otherwise.
+            </summary>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.SessionBeginInternal">
             <summary>
             Begins a session, for the app or for the SDK itself, and starts the session update timer
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.SendStoredData">
+            <summary>
+            Does what a session call does besides its session request: keeps the health check counters, saves the pending user
+            details and sends the stored data
             </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.SessionUpdate(System.Int32)">
@@ -1100,6 +1123,18 @@
             End tracking a session
             </summary>
             <returns></returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.QueueDataOfCurrentUser">
+            <summary>
+            Queues everything recorded so far under the current device ID and app key, before one of them changes: the end of the
+            running view, the events and crash reports, the pending user details and the end of the running session. What is
+            being sent is left to 'KeepOwnerOfRecordedData'.
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.ContinueAfterUserChange">
+            <summary>
+            After a device ID or app key change: begins a session if the app has one going on, and sends the queued requests
+            </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.ChangeDeviceId(System.String,System.Boolean)">
             <summary>
@@ -1240,6 +1275,12 @@
             Brings a server or app that is new to this device up to date: sends the consent state while consent is required,
             fetches the SDK behavior settings and downloads the remote config values when automatic download triggers are enabled
             </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.AddConsentRequest(System.Collections.Generic.Dictionary{CountlySDK.CountlyCommon.CountlyBase.ConsentFeatures,System.Boolean})">
+            <summary>
+            Queues a request with the given consent values, without sending it
+            </summary>
+            <param name="updatedConsentChanges">consent of each feature</param>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.RecordView(System.String)">
             <summary>

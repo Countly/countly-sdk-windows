@@ -1232,28 +1232,27 @@ namespace TestProject_common
         [InlineData(true, true)]
         [InlineData(false, true)]
         /// <summary>
-        /// User details and custom property modifiers recorded while a device ID or app key change sends the end of the
-        /// session keep the old device ID and app key, because the change is not done yet.
+        /// User details and custom property modifiers recorded while a device ID or app key change ends the session keep the
+        /// old device ID and app key, because the change is not done yet.
         /// </summary>
         public void OwnerChange_UserDetailsRecordedDuringTheSessionEnd_KeepTheOldOwner(bool autoSendUserDetails, bool changeAppKey)
         {
-            using (ManualResetEvent release = new ManualResetEvent(false))
-            using (MockHttpServer server = new MockHttpServer(body => {
-                if (body.Contains("end_session")) {
-                    release.WaitOne(10000);
-                }
-                return null;
-            })) {
+            using (MockHttpServer server = new MockHttpServer()) {
                 InitForBackoff(server, "{\"c\":{}}", autoSendUserDetails: autoSendUserDetails);
                 Countly.Instance.SessionBegin().Wait();
-                var change = changeAppKey ? Countly.Instance.ChangeAppKey("new_app") : Countly.Instance.ChangeDeviceId("new_user");
-                WaitUpTo15Seconds(() => server.Requests.Any(r => r.Body.Contains("end_session")));
+                bool sessionEnds = false, recorded = false;
+                UtilityHelper.LogListenerHook = (message, level) => {
+                    sessionEnds = sessionEnds || message.Contains("EndSessionInternal");
+                    if (sessionEnds && !recorded && message.Contains("Calling 'Upload'")) {
+                        recorded = true;
+                        Countly.UserDetails.Name = "name_of_the_old_user";
+                        Countly.UserDetails.Save();
+                        Countly.UserDetails.IncrementBy("coins", 5);
+                    }
+                };
 
-                Countly.UserDetails.Name = "name_of_the_old_user";
-                Countly.UserDetails.Save();
-                Countly.UserDetails.IncrementBy("coins", 5);
-                release.Set();
-                change.Wait();
+                (changeAppKey ? Countly.Instance.ChangeAppKey("new_app") : Countly.Instance.ChangeDeviceId("new_user")).Wait();
+                Assert.True(recorded);
                 Countly.UserDetails.Save();
                 Countly.Instance.Upload().Wait();
                 WaitUpTo15Seconds(() => Countly.Instance.StoredRequests.Count == 0 && !Countly.Instance.uploadInProgress);

@@ -7,6 +7,7 @@ import base64
 import json
 import os
 import platform
+import secrets
 import shutil
 import subprocess
 import sys
@@ -29,6 +30,11 @@ HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[1]
 WINDOWS = platform.system() == "Windows"
 PROBE_TIMEOUT_SECONDS = 300
+# Slack drops a message over 3000 characters without an error, and the Discord action cuts its text at 4096. The rest is
+# room for the text around the notes; Slack's part of it is written in the Slack workflow, not here, and must stay under
+# 400 characters.
+SLACK_NOTES_LIMIT = 2400
+DISCORD_NOTES_LIMIT = 3800
 
 
 class StepFailed(Exception):
@@ -46,12 +52,17 @@ def summary(lines):
 
 
 def outputs(values):
-    """Writes step outputs when running in GitHub Actions."""
+    """Writes step outputs when running in GitHub Actions; a value with line breaks is written between random
+    delimiters."""
     path = os.environ.get("GITHUB_OUTPUT")
     if path:
         with open(path, "a", encoding="utf-8") as handle:
             for key, value in values.items():
-                handle.write(f"{key}={value}\n")
+                if "\n" in value:
+                    delimiter = f"EOF_{secrets.token_hex(16)}"
+                    handle.write(f"{key}<<{delimiter}\n{value}\n{delimiter}\n")
+                else:
+                    handle.write(f"{key}={value}\n")
 
 
 def finish(problems, title):
@@ -123,7 +134,6 @@ def cmd_plan(args):
         "token_service": target_feed.get("tokenService", ""),
         "audience": target_feed.get("audience", ""),
         "announce": str(plan.target == "production" and not plan.prerelease).lower(),
-        "changelog": config["packages"][plan.packages[0].key].get("changelog", ""),
     })
     lines = [f"### Plan for {plan.tag}", f"- version {plan.version}{' (release candidate)' if plan.prerelease else ''}", f"- branch {plan.branch}",
              f"- target {plan.target}{' (' + target_feed['name'] + ')' if target_feed else ''}"]
@@ -182,6 +192,24 @@ def cmd_check_sources(args):
     """Version numbers and changelog headings must match the tag."""
     config, plan = read_plan(args.plan)
     finish(sources.check_version_sources(REPO_ROOT, plan, config), "Version numbers")
+
+
+def cmd_notes(args):
+    """Writes the link to the tag's changelog at the tag as changelog_url, and the tag's changelog section
+    clipped to fit each channel as discord_notes and slack_notes; leaves out both notes when the section is missing or
+    empty, so the announcement sends the GitHub release text."""
+    config, plan = read_plan(args.plan)
+    url = f"https://github.com/{config['repository']}/blob/{plan.tag}/{config['packages'][plan.packages[0].key].get('changelog', '')}"
+    outputs({"changelog_url": url})
+    notes, _ = sources.release_notes(REPO_ROOT, plan, config)
+    notes = notes.strip()
+    if not notes:
+        print(f"::warning::no changelog section for {plan.tag}, an announcement would send the GitHub release text")
+        return
+    outputs({
+        "discord_notes": sources.clip_notes(notes, DISCORD_NOTES_LIMIT, "..."),
+        "slack_notes": sources.clip_notes(notes, SLACK_NOTES_LIMIT, f"...\nFull changelog: {url}"),
+    })
 
 
 def cmd_check_absent(args):
@@ -461,6 +489,7 @@ def main(argv=None):
     command("pending", cmd_pending, ("--head", required), ("--merge", required), ("--branch", required), ("--out", required), ("--notes", required))
     command("check-branch", cmd_check_branch, ("--plan", required), ("--commit", required))
     command("check-sources", cmd_check_sources, ("--plan", required))
+    command("notes", cmd_notes, ("--plan", required))
     command("check-absent", cmd_check_absent, ("--plan", required))
     command("check-required", cmd_check_required, ("--check-runs", required))
     command("check-environment", cmd_check_environment, ("--environment", required))

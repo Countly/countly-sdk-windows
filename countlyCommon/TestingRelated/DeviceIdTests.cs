@@ -117,8 +117,8 @@ namespace TestProject_common
             Assert.False(string.IsNullOrEmpty(type));
             Assert.Equal("3", type);
 
-            // There is no consent request, request queue only contains session begin and session end request.
-            Assert.Equal(2, Countly.Instance.StoredRequests.Count);
+            // No consent request, and no session request under the new ID until the sessions consent is given again.
+            Assert.Empty(Countly.Instance.StoredRequests);
 
             Countly.Instance.StoredRequests.Clear();
 
