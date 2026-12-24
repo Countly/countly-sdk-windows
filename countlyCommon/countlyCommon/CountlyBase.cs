@@ -1517,15 +1517,18 @@ namespace CountlySDK.CountlyCommon
 
             UserDetails.isNotificationEnabled = true;
 
-            if (!Configuration.backendMode) {
-                SaveUserDetails();
-            }
-
             UtilityHelper.CountlyLogging("[Countly] OnUserDetailsChanged, autoSendUserDetails: [" + Configuration.autoSendUserDetails + "], if true they will be added to the RQ");
 
             if (Configuration.autoSendUserDetails) {
                 await RecordUserDetails();
-            } else {
+            }
+
+            if (!Configuration.backendMode) {
+                // after the request queue took the details: from the file they would be sent again after a restart, maybe for another user
+                SaveUserDetails();
+            }
+
+            if (!Configuration.autoSendUserDetails) {
                 await RecordCustomModifiers();
                 await Upload();
             }

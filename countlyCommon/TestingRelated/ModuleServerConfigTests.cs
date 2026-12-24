@@ -1457,6 +1457,41 @@ namespace TestProject_common
         [InlineData(true)]
         [InlineData(false)]
         /// <summary>
+        /// User details that are in the request queue, or sent from it, are not sent again from their own file: after a device
+        /// ID change without merge and a new start of the app the new user would get them.
+        /// </summary>
+        public void UserDetails_RestartAfterADeviceIdChange_NotSentForTheNewUser(bool sentBeforeTheRestart)
+        {
+            bool down = !sentBeforeTheRestart;
+            using (MockHttpServer server = new MockHttpServer(null, _ => down ? 503 : 200)) {
+                InitForBackoff(server, "{\"c\":{}}");
+                Countly.UserDetails.Email = "mail_of_the_old_user";
+                Countly.UserDetails.Save();
+                Countly.Instance.Upload().Wait();
+                Countly.Instance.ChangeDeviceId("new_user").Wait();
+                Countly.Instance.HaltInternal(false).Wait();
+
+                down = false;
+                CountlyConfig cc = TestHelper.GetConfig();
+                cc.serverUrl = server.Url;
+                cc.developerProvidedDeviceId = null;
+                cc.DisableHealthCheck();
+                cc.DisableSDKBehaviorSettingsUpdates();
+                Countly.Instance.Init(cc).Wait();
+                Countly.RecordEvent("event_of_the_new_user").Wait();
+                Countly.Instance.Upload().Wait();
+
+                Assert.Equal("new_user", LastRequestWith(server, "event_of_the_new_user").Params["device_id"]);
+                List<MockHttpServer.RequestInfo> sent = server.Requests.Where(r => r.Body.Contains("mail_of_the_old_user")).ToList();
+                Assert.NotEmpty(sent);
+                Assert.All(sent, r => Assert.Equal(TestHelper.DEVICE_ID, r.Params["device_id"]));
+            }
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        /// <summary>
         /// With "DisableAutoSendUserDetails" a device ID change without merge sends the user details again only when the app has
         /// changed them after the last save, and nothing when the app has never set any.
         /// </summary>

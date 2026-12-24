@@ -7,6 +7,7 @@
 * Mitigated an issue where, on .NET Framework, data of 65,520 characters or more could not be sent. Recording such an event or crash threw an exception, such user details were dropped, and in backend mode the app crashed.
 * Mitigated an issue where an "&" or a "+" in a value damaged the request. With an "&" in a user detail, such as a picture URL with two parameters, all user details of that request were lost, and a "+" arrived as a space.
 * Mitigated an issue where events, crash reports and user details that waited to be sent were credited to the new user after a device ID change without merge. With "DisableAutoSendUserDetails", such a change now also empties the user details, which would be sent again for the new user.
+* Mitigated an issue where user details that were already sent could be sent again after the app started again, for the new user when the device ID had changed without merge.
 * Mitigated an issue where, with "DisableAutoSendUserDetails", user details saved while a request was being sent were not sent until the next change.
 * Mitigated an issue where custom user properties added with "UserDetails.Custom" after the first save were not sent until another user detail changed.
 * Mitigated an issue where a very large number in SDK behavior settings made the init or the start of a session fail, at every later start too. A number above 2147483647 is now ignored, and an interval longer than a timer can hold is shortened.
