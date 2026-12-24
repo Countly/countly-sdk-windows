@@ -1284,6 +1284,33 @@ namespace TestProject_common
             return events.Count(e => e.Key == "waiting_event") + requests.Sum(r => r.Request.Split(new[] { "waiting_event" }, StringSplitOptions.None).Length - 1);
         }
 
+        [Fact]
+        /// <summary>
+        /// An upload goes on until everything is sent, also when the app records more meanwhile than each request takes away.
+        /// </summary>
+        public void Upload_AppRecordsFasterThanTheServerAnswers_SendsEverything()
+        {
+            Func<string, string> recordMeanwhile = body => {
+                int events = body.Contains("name=r1") ? 3 : body.Contains("name=r2") ? 6 : 0;
+                for (int i = 0; i < events; i++) {
+                    Countly.RecordEvent("recorded_meanwhile").Wait();
+                }
+                return null;
+            };
+            using (MockHttpServer server = new MockHttpServer(recordMeanwhile)) {
+                InitForBackoff(server, "{\"c\":{}}", autoSendUserDetails: false);
+                EnqueueNamed("r1", false);
+                EnqueueNamed("r2", false);
+                EnqueueNamed("r3", false);
+                Countly.Instance.Upload().Wait();
+
+                Assert.Equal(new List<string> { "r1", "r2", "r3" }, SentNames(server));
+                Assert.Equal(9, server.Requests.Sum(r => r.Body.Split(new[] { "recorded_meanwhile" }, StringSplitOptions.None).Length - 1));
+                Assert.Empty(Countly.Instance.Events);
+                Assert.Empty(Countly.Instance.StoredRequests);
+            }
+        }
+
         [Theory]
         [InlineData("event")]
         [InlineData("user details")]

@@ -123,6 +123,8 @@ namespace CountlySDK.CountlyCommon
         private bool userDetailsInFlight;
         // the app key and the device ID of what is being sent; set when one of them changes meanwhile without a merge
         private RequestOwner ownerInFlight;
+        // how many requests were sent from the queues, so that 'Upload' knows whether it makes progress
+        private int sentRequests;
         // backend mode: the app asked to send its queue, so no pause starts until the queue is empty or a request fails
         private bool sendingToTheEnd;
         // the SDK behavior settings are fetched for the new device ID once its merge request is sent
@@ -353,13 +355,13 @@ namespace CountlySDK.CountlyCommon
 
             bool success = false;
 
-            // Iterative drain with a no-progress guard.The guard stops once a pass makes no progress, so no stuck queue can loop forever.
-            int previousPending = int.MaxValue;
-
+            // Iterative drain with a no-progress guard. The guard stops once a pass sends nothing, so no stuck queue can loop forever.
             while (true) {
                 if (deferUpload) {
                     return true;
                 }
+
+                int sentBefore = sentRequests;
 
                 if (Configuration.autoSendUserDetails) {
                     success = await UploadStoredRequests();
@@ -406,13 +408,11 @@ namespace CountlySDK.CountlyCommon
                 UtilityHelper.CountlyLogging("[CountlyBase] Upload, after one loop, " + sC + " " + exC + " " + evC + " " + rC + " " + isChanged);
 
                 int pending = sC + exC + evC + rC + (isChanged ? 1 : 0);
-                if (pending == 0 || pending >= previousPending) {
-                    // Everything drained, or a pass made no progress (an item can't be flushed) -> stop
+                if (pending == 0 || sentRequests == sentBefore) {
+                    // Everything drained, or a pass sent nothing (an item can't be flushed) -> stop
                     // instead of looping forever; leftovers retry on the next Upload() trigger.
                     break;
                 }
-
-                previousPending = pending;
             }
 
             return success;
@@ -458,7 +458,7 @@ namespace CountlySDK.CountlyCommon
                             bool success = SaveStoredRequests().Result;//todo, handle this in the future
                         }
 
-                        StartBackoffIfSlow(requestResult, sr.Request);
+                        OnRequestSent(requestResult, sr.Request);
                         fetchSettings = fetchSettingsAfterMerge && !MergeRequestWaits();
                         fetchSettingsAfterMerge = fetchSettingsAfterMerge && !fetchSettings;
                     }
@@ -508,9 +508,21 @@ namespace CountlySDK.CountlyCommon
         }
 
         /// <summary>
+        /// Counts a request that was sent from the queues, and pauses them when its answer was slow. Called with sync held,
+        /// so no other upload sends before the pause starts.
+        /// </summary>
+        /// <param name="answer">the answer of the request</param>
+        /// <param name="storedRequest">the text of the request when it came from storage, so it can be old. Null when it was built right before it was sent</param>
+        private void OnRequestSent(RequestResult answer, string storedRequest = null)
+        {
+            sentRequests++;
+            StartBackoffIfSlow(answer, storedRequest);
+        }
+
+        /// <summary>
         /// Pauses the request queue after a request with recorded data succeeded, when its answer was slow, few requests
         /// are left in the queue and the request is recent. A request answered in time ends the current series of
-        /// backoffs. Called with sync held, so no other upload sends before the pause starts.
+        /// backoffs. Called with sync held.
         /// </summary>
         /// <param name="answer">the answer of the request</param>
         /// <param name="storedRequest">the text of the request when it came from storage, so it can be old. Null when it was built right before it was sent</param>
@@ -635,7 +647,7 @@ namespace CountlySDK.CountlyCommon
 
                         }
 
-                        StartBackoffIfSlow(requestResult, sessionEvent.Content);
+                        OnRequestSent(requestResult, sessionEvent.Content);
                     }
 
                     int sessionCount = 0;
@@ -1096,7 +1108,7 @@ namespace CountlySDK.CountlyCommon
 
                         }
                         eventsCountToUploadAgain = Events.Count;
-                        StartBackoffIfSlow(requestResult);
+                        OnRequestSent(requestResult);
                     }
 
                     if (eventsCountToUploadAgain > 0) {
@@ -1318,7 +1330,7 @@ namespace CountlySDK.CountlyCommon
 
                         exceptionsCountToUploadAgain = Exceptions.Count;
                         uploadInProgress = false;//mark that we have stoped upload
-                        StartBackoffIfSlow(requestResult);
+                        OnRequestSent(requestResult);
                     }
 
                     if (exceptionsCountToUploadAgain > 0) {
@@ -1387,7 +1399,7 @@ namespace CountlySDK.CountlyCommon
                 uploadInProgress = false;
                 EndUserDetailsSend(sent);
                 if (sent) {
-                    StartBackoffIfSlow(requestResult);
+                    OnRequestSent(requestResult);
                 }
             }
 

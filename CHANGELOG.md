@@ -11,6 +11,7 @@
 * Mitigated an issue where custom user properties added with "UserDetails.Custom" after the first save were not sent until another user detail changed.
 * Mitigated an issue where a whole number above 2147483647 in SDK behavior settings made the init fail, at every later start too. Such a value is now ignored.
 * Mitigated an issue where, after a device ID change with merge, events and the SDK behavior settings fetch could reach the server before the merge request.
+* Mitigated an issue where an upload could stop before everything was sent, when the app recorded new data while a slow server answered. The rest waited for the next upload.
 
 ## 26.12.0
 * Added content triggers. While the content zone is entered, an event, view, session, user property, recorded exception or consent change that starts a journey or campaign with content now requests that content immediately. Turn them off with "DisableAutoContentTriggers()" on the config.
