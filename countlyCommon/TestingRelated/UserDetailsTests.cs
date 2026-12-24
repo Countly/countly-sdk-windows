@@ -1,10 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Web;
 using CountlySDK;
 using CountlySDK.Entities;
+using CountlySDK.Helpers;
 using Newtonsoft.Json.Linq;
 using Xunit;
 using static CountlySDK.CountlyCommon.CountlyBase;
@@ -752,6 +754,243 @@ namespace TestProject_common
                     thread.Join();
                 }
             }, TestHelper.Dict("tags", TestHelper.Dict("$push", Enumerable.Repeat("v", 200).ToArray())));
+        }
+
+        [Theory]
+        [InlineData(true, true)]
+        [InlineData(false, true)]
+        [InlineData(false, false)]
+        /// <summary>
+        /// Without the "Users" consent no user detail is stored or sent, neither on its own nor with a session or an event,
+        /// whether the app saves it or the SDK does
+        /// </summary>
+        public void UserDetails_WithoutUsersConsent_AreNotStoredOrSent(bool autoSendUserDetails, bool manualSave)
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                InitWithConsent(server, autoSendUserDetails, false, manualSave);
+
+                Countly.UserDetails.Name = "secret_name";
+                Countly.UserDetails.Custom.Add("secret_key", "secret_value");
+                Countly.UserDetails.Save();
+                Assert.DoesNotContain("secret", StoredUserDetails());
+                Countly.Instance.SessionBegin().Wait();
+                Countly.UserDetails.Email = "secret_mail";
+                Countly.RecordEvent("purchase").Wait();
+                Countly.Instance.SessionEnd().Wait();
+                Countly.Instance.Upload().Wait();
+
+                Assert.Contains(server.Requests, r => r.Params.ContainsKey("begin_session"));
+                Assert.Contains(server.Requests, r => r.Params.ContainsKey("events"));
+                Assert.Empty(UserDetailsRequests(server));
+            }
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        /// <summary>
+        /// Only the user details set after the "Users" consent was given are sent, not those set before it
+        /// </summary>
+        public void UserDetails_SetBeforeUsersConsent_AreNotSentAfterIt(bool autoSendUserDetails)
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                InitWithConsent(server, autoSendUserDetails, false);
+
+                Countly.UserDetails.Name = "too_early";
+                SetUsersConsent(true);
+                Countly.UserDetails.Username = "in_time";
+                Countly.UserDetails.Save();
+                Countly.RecordEvent("purchase").Wait();
+                WaitUntil(() => UserDetailsRequests(server).Count > 0 && !Countly.Instance.uploadInProgress);
+
+                Assert.Equal("{\"username\":\"in_time\"}", Assert.Single(UserDetailsRequests(server)).Params["user_details"]);
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// A user detail that the app sets while the request with the new consent is on its way is kept
+        /// </summary>
+        public void UserDetails_SetWhileUsersConsentIsBeingSent_AreKept()
+        {
+            bool consentIsGiven = false;
+            Func<string, string> setDuringConsentRequest = body => {
+                if (consentIsGiven && body.Contains("consent=")) {
+                    consentIsGiven = false;
+                    Countly.UserDetails.Name = "in_time";
+                }
+                return null;
+            };
+            using (MockHttpServer server = new MockHttpServer(setDuringConsentRequest)) {
+                InitWithConsent(server, true, false);
+
+                consentIsGiven = true;
+                SetUsersConsent(true);
+                Countly.RecordEvent("purchase").Wait();
+                Countly.Instance.Upload().Wait();
+
+                Assert.Equal("{\"name\":\"in_time\"}", Assert.Single(UserDetailsRequests(server)).Params["user_details"]);
+            }
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        /// <summary>
+        /// Removing the "Users" consent drops the user details that wait, from the storage too. With automatic sending a save
+        /// has already queued them, and what was queued with the consent is still sent.
+        /// </summary>
+        public void UserDetails_UsersConsentRemoved_WaitingOnesAreDropped(bool autoSendUserDetails)
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                InitWithConsent(server, autoSendUserDetails, true);
+                Countly.Instance.deferUpload = true;
+
+                Countly.UserDetails.Name = "saved_name";
+                Countly.UserDetails.Save();
+                Countly.UserDetails.Email = "waiting_mail";
+                SetUsersConsent(false);
+                Assert.DoesNotContain("saved_name", StoredUserDetails());
+                SetUsersConsent(true);
+                Countly.Instance.deferUpload = false;
+                Countly.UserDetails.Save();
+                Countly.RecordEvent("purchase").Wait();
+                Countly.Instance.Upload().Wait();
+
+                Assert.Equal(autoSendUserDetails ? 1 : 0, UserDetailsRequests(server).Count);
+                Assert.Equal(autoSendUserDetails, server.Requests.Any(r => r.Body.Contains("saved_name")));
+                Assert.DoesNotContain(server.Requests, r => r.Body.Contains("waiting_mail"));
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// User details that are being sent while the "Users" consent is removed are not sent again when that send fails
+        /// </summary>
+        public void UserDetails_BeingSentWhileUsersConsentIsRemoved_AreNotSentAgain()
+        {
+            bool failed = false;
+            Func<string, string> removeDuringSend = body => {
+                if (body.Contains("held_name")) {
+                    SetUsersConsent(false);
+                }
+                return null;
+            };
+            using (MockHttpServer server = new MockHttpServer(removeDuringSend, body => {
+                failed = body.Contains("held_name");
+                return failed ? 503 : 200;
+            })) {
+                InitWithConsent(server, false, true);
+
+                Countly.UserDetails.Name = "held_name";
+                Countly.UserDetails.Save();
+                WaitUntil(() => failed && !Countly.Instance.uploadInProgress);
+                SetUsersConsent(true);
+                Countly.RecordEvent("purchase").Wait();
+                Countly.Instance.Upload().Wait();
+
+                Assert.Contains("held_name", Assert.Single(UserDetailsRequests(server)).Params["user_details"]);
+                Assert.False(Countly.UserDetails.isChanged);
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// User details that were saved with the "Users" consent, but not sent before the app ended, wait for the consent of the
+        /// next start. Until then they do not count as a request that is left.
+        /// </summary>
+        public void UserDetails_OfTheLastRun_WaitForUsersConsent()
+        {
+            bool down = true;
+            using (MockHttpServer server = new MockHttpServer(null, _ => down ? 503 : 200)) {
+                InitWithConsent(server, false, true);
+                Countly.UserDetails.Name = "name_of_the_last_run";
+                Countly.UserDetails.Save();
+                WaitUntil(() => UserDetailsRequests(server).Count > 0 && !Countly.Instance.uploadInProgress);
+                Countly.Instance.HaltInternal(false).Wait();
+
+                down = false;
+                int sentBefore = UserDetailsRequests(server).Count;
+                InitWithConsent(server, false, false);
+                Countly.Instance.SessionBegin().Wait();
+                Countly.RecordEvent("purchase").Wait();
+                Assert.Equal("0", Assert.Single(server.Requests.Where(r => r.Params.ContainsKey("begin_session"))).Params["rr"]);
+                Assert.Contains(server.Requests, r => r.Params.ContainsKey("events"));
+                Assert.Equal(sentBefore, UserDetailsRequests(server).Count);
+
+                SetUsersConsent(true);
+                Assert.Equal(sentBefore + 1, UserDetailsRequests(server).Count);
+                Assert.Equal("{\"name\":\"name_of_the_last_run\"}", UserDetailsRequests(server).Last().Params["user_details"]);
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// User details that are set before the init are sent when the config gives the "Users" consent
+        /// </summary>
+        public void UserDetails_SetBeforeInit_AreSentWithTheConsentOfTheConfig()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.UserDetails.Name = "early_name";
+                InitWithConsent(server, true, true);
+                Countly.RecordEvent("purchase").Wait();
+                Countly.Instance.Upload().Wait();
+
+                Assert.Equal("{\"name\":\"early_name\"}", Assert.Single(UserDetailsRequests(server)).Params["user_details"]);
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// A user picture is uploaded only with the "Users" consent
+        /// </summary>
+        public void UploadUserPicture_RequiresUsersConsent()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                InitWithConsent(server, true, false);
+                Assert.False(Countly.UserDetails.UploadUserPicture(new MemoryStream(new byte[] { 1, 2, 3 })).Result);
+                Assert.Empty(UserDetailsRequests(server));
+
+                SetUsersConsent(true);
+                Assert.True(Countly.UserDetails.UploadUserPicture(new MemoryStream(new byte[] { 1, 2, 3 })).Result);
+                Assert.Single(UserDetailsRequests(server));
+            }
+        }
+
+        /// <summary>
+        /// Initializes the SDK against the given mock server with consent required, where every consent but "Users" is given
+        /// </summary>
+        private static void InitWithConsent(MockHttpServer server, bool autoSendUserDetails, bool usersConsent, bool manualSave = true)
+        {
+            CountlyConfig cc = TestHelper.GetConfig();
+            cc.serverUrl = server.Url;
+            cc.consentRequired = true;
+            cc.givenConsent = TestHelper.AllConsentValues(true);
+            cc.givenConsent[ConsentFeatures.Users] = usersConsent;
+            if (!autoSendUserDetails) {
+                cc.DisableAutoSendUserDetails();
+            }
+            if (!manualSave) {
+                cc.DisableManualUserDetailsSave();
+            }
+            Countly.Instance.Init(cc).Wait();
+        }
+
+        /// <summary>
+        /// Gives or removes only the "Users" consent
+        /// </summary>
+        private static void SetUsersConsent(bool given)
+        {
+            Countly.Instance.SetConsent(new Dictionary<ConsentFeatures, bool> { { ConsentFeatures.Users, given } }).Wait();
+        }
+
+        /// <summary>
+        /// The user details in the storage as text, empty when there are none
+        /// </summary>
+        private static string StoredUserDetails()
+        {
+            CountlyUserDetails stored = Storage.Instance.LoadFromFile<CountlyUserDetails>(userDetailsFilename).Result;
+            return stored == null ? "" : stored.ToString();
         }
 
         /// <summary>
