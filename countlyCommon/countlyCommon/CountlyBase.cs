@@ -2359,19 +2359,21 @@ namespace CountlySDK.CountlyCommon
                 }
             } else {
                 //need server merge, therefore send special request
-                //change device ID
-                await DeviceData.SetPreferredDeviceIdMethod(DeviceIdMethodInternal.developerSupplied, newDeviceId);
-
                 //create the required merge request
                 Dictionary<string, object> requestParams =
                     new Dictionary<string, object> { { "old_device_id", oldId } };
 
-                string request = await requestHelper.BuildRequest(requestParams);
+                string request = requestHelper.BuildRequest(new RequestOwner(AppKey, new DeviceId(newDeviceId, DeviceIdMethodInternal.developerSupplied)), requestParams);
 
+                Task idStored;
+                lock (sync) {
+                    // queued in the same step as the ID changes, so that an upload in progress sends nothing with the new ID before it
+                    _ = AddRequest(request, true);
 
-
-                //add the request to queue and upload it
-                await AddRequest(request, true);
+                    //change device ID
+                    idStored = DeviceData.SetPreferredDeviceIdMethod(DeviceIdMethodInternal.developerSupplied, newDeviceId);
+                }
+                await idStored;
                 await Upload();
             }
 

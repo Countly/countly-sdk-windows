@@ -1714,6 +1714,45 @@ namespace TestProject_common
         }
 
         [Fact]
+        /// <summary>
+        /// A device ID change with merge while an event is being sent: the merge request goes out before the events that wait,
+        /// which already get the new ID.
+        /// </summary>
+        public void ChangeDeviceId_WithMergeDuringAnUpload_TheMergeRequestGoesFirst()
+        {
+            using (ManualResetEvent release = new ManualResetEvent(false))
+            using (MockHttpServer server = new MockHttpServer(body => {
+                if (body.Contains("held_event")) {
+                    release.WaitOne(10000);
+                }
+                return null;
+            })) {
+                InitForBackoff(server, "{\"c\":{}}");
+                var upload = Countly.RecordEvent("held_event");
+                WaitUpTo15Seconds(() => server.Requests.Count == 1);
+                Countly.RecordEvent("waiting_event").Wait();
+
+                // the first write with the new ID in memory: lets the running upload go on, if nothing holds it back
+                UtilityHelper.LogListenerHook = (line, _) => {
+                    if (line.Contains("Calling 'SaveToFile'") && !release.WaitOne(0) && Countly.Instance.DeviceData.GetDeviceId().Result.deviceId == "known_user") {
+                        release.Set();
+                        upload.Wait(500);
+                    }
+                };
+                Countly.Instance.ChangeDeviceId("known_user", true).Wait();
+                release.Set();
+                upload.Wait();
+                WaitUpTo15Seconds(() => server.Requests.Count == 3);
+
+                List<MockHttpServer.RequestInfo> sent = server.Requests.Skip(1).ToList();
+                Assert.Equal(2, sent.Count);
+                Assert.All(sent, r => Assert.Equal("known_user", r.Params["device_id"]));
+                Assert.Equal(TestHelper.DEVICE_ID, sent[0].Params["old_device_id"]);
+                Assert.Contains("waiting_event", sent[1].Body);
+            }
+        }
+
+        [Fact]
         /// <summary>A slow answer to the consent request of the init pauses the queue and is counted for the health check.</summary>
         public void Backoff_SlowConsentRequestAtInit_IsCounted()
         {
