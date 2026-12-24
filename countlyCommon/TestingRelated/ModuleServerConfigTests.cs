@@ -919,7 +919,7 @@ namespace TestProject_common
                 Assert.False(Countly.Instance.Upload().Result);
                 Assert.Equal(new List<string> { "r1" }, SentNames(server));
 
-                Interlocked.Add(ref backoffNowMs, RequestBackoff.MaxPauseMs - 1);
+                Interlocked.Add(ref backoffNowMs, RequestBackoff.MaxTimerMs - 1);
                 Assert.True(Countly.Instance.requestBackoff.IsPaused());
                 Interlocked.Add(ref backoffNowMs, 1);
                 Countly.Instance.Upload().Wait();
@@ -1420,6 +1420,25 @@ namespace TestProject_common
             Assert.Equal(defaults.RequestQueueMaxSize, cc.RequestQueueMaxSize);
             Assert.Equal(defaults.MaxKeyLength, cc.MaxKeyLength);
             Assert.Equal(defaults.sessionUpdateInterval, cc.sessionUpdateInterval);
+        }
+
+        [Fact]
+        /// <summary>
+        /// Intervals longer than a timer can hold are cut to the longest one it can, so the init and the session start complete.
+        /// </summary>
+        public void Intervals_LongerThanATimerCanHold_AreCut()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                CountlyConfig cc = TestHelper.GetConfig();
+                cc.serverUrl = server.Url;
+                cc.SetSDKBehaviorSettings("{\"c\":{\"scui\":2147483647,\"sui\":2147483647}}");
+                Countly.Instance.Init(cc).Wait();
+                Countly.Instance.SessionBegin().Wait();
+
+                Assert.Equal(2147483647, cc.sessionUpdateInterval);
+                Assert.Contains(server.Requests, r => r.Body.Contains("begin_session=1"));
+                Assert.Contains(server.Requests, r => r.Body.Contains("hc="));
+            }
         }
 
         /// <summary>

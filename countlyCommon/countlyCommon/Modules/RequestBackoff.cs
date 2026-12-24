@@ -13,7 +13,7 @@ namespace CountlySDK.CountlyCommon
         private static readonly Stopwatch systemClock = Stopwatch.StartNew();
 
         // the longest due time a Timer accepts, about 49 days
-        internal const long MaxPauseMs = 4294967294L;
+        internal const long MaxTimerMs = 4294967294L;
 
         /// <summary>
         /// Milliseconds of a clock that only moves forward, unaffected by changes of the device time
@@ -57,11 +57,11 @@ namespace CountlySDK.CountlyCommon
         /// <summary>
         /// Pauses the request queue for the given duration, after which it is sent again by itself
         /// </summary>
-        /// <param name="durationSeconds">length of the pause, at least 1 second; a longer one than MaxPauseMs is cut to it</param>
+        /// <param name="durationSeconds">length of the pause, at least 1 second; a longer one than MaxTimerMs is cut to it</param>
         /// <param name="resume">sends the queue again once the pause has ended by itself</param>
         internal void Start(int durationSeconds, Action resume)
         {
-            long durationMs = Math.Min(durationSeconds * 1000L, MaxPauseMs);
+            long durationMs = Math.Min(durationSeconds * 1000L, MaxTimerMs);
             lock (backoffLock) {
                 EndPause();
                 pausedUntilMs = NowMs() + durationMs;

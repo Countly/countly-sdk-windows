@@ -2146,6 +2146,14 @@ namespace CountlySDK.CountlyCommon
         }
 
         /// <summary>
+        /// The time between two session updates in milliseconds, cut to the longest one a session timer can hold, about 24 days
+        /// </summary>
+        internal int SessionUpdateIntervalMs()
+        {
+            return (int)Math.Min(sessionUpdateInterval * 1000L, int.MaxValue);
+        }
+
+        /// <summary>
         /// Run session startup logic and start timer with the specified interval
         /// </summary>
         internal async Task OnInitComplete()

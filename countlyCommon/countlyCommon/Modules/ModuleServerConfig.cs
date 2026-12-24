@@ -580,7 +580,7 @@ namespace CountlySDK.CountlyCommon
         private void StartTimer()
         {
             StopTimer();
-            long intervalMs = (long)currentServerConfigUpdateInterval * 60L * 60L * 1000L;
+            long intervalMs = Math.Min(currentServerConfigUpdateInterval * 60L * 60L * 1000L, RequestBackoff.MaxTimerMs);
             refreshTimer = new System.Threading.Timer(OnTimerTick, null, intervalMs, intervalMs);
         }
 

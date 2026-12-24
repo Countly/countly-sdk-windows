@@ -168,7 +168,7 @@ namespace CountlySDK
 
         protected override void SessionTimerStart()
         {
-            Timer = new TimerHelper(UpdateSession, null, sessionUpdateInterval * 1000, sessionUpdateInterval * 1000);
+            Timer = new TimerHelper(UpdateSession, null, SessionUpdateIntervalMs(), SessionUpdateIntervalMs());
         }
 
         protected override void SessionTimerStop()
