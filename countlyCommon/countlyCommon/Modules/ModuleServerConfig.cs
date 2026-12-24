@@ -100,6 +100,9 @@ namespace CountlySDK.CountlyCommon
 
         private System.Threading.Timer refreshTimer = null;
 
+        // true when a fetch was put off, because the consent is undecided
+        internal bool fetchWaits;
+
         public ModuleServerConfig(RequestHelper requestHelper, Func<string> serverUrl)
         {
             this.requestHelper = requestHelper;
@@ -429,13 +432,18 @@ namespace CountlySDK.CountlyCommon
         /// <summary>
         /// Network fetch of SDK Behavior Settings (direct, off-queue, /o/sdk?method=sc).
         /// No-op when updates are disabled. Always (re)starts the refresh timer when enabled,
-        /// so periodic refresh survives a failed fetch.
+        /// so periodic refresh survives a failed fetch. Put off while the consent is undecided.
         /// </summary>
         internal async Task FetchServerConfig()
         {
             if (updatesDisabled) {
                 UtilityHelper.CountlyLogging("[ModuleServerConfig] FetchServerConfig, updates disabled, skipping network fetch");
                 OnFetchSettled(false);
+                return;
+            }
+            fetchWaits = Countly.Instance.ConsentIsUndecided;
+            if (fetchWaits) {
+                UtilityHelper.CountlyLogging("[ModuleServerConfig] FetchServerConfig, the consent is undecided, the settings are fetched after the answer");
                 return;
             }
             bool answered = await FetchAndApply();
@@ -511,6 +519,7 @@ namespace CountlySDK.CountlyCommon
 
             MergeAndPersist(env);
             ApplyEffectiveConfig();
+            await Countly.Instance.OnSettingsApplied();
             if (!GetBackoffEnabled()) {
                 Countly.Instance.EndBackoff();
             }

@@ -2,6 +2,8 @@
 * ! Minor breaking change ! User details set while consent is required and not given for "users" are now dropped. Previously they were sent without the consent. Set them after the consent is given, at every start of the app. "UploadUserPicture" now returns false without the consent.
 
 * Added a backoff mechanism. When the server answers a queued request slowly, the SDK pauses sending the request queue for a while, so a struggling server gets time to recover. Recording goes on, and sending starts again by itself. It is set in SDK behavior settings.
+* Added configuration option "EnableTempConsentMode" to record in memory until the user gives or removes consent.
+* Added new functions "GiveAllConsents" and "RemoveAllConsents" to give or remove the consent for all features.
 
 * Mitigated an issue where sessions were sent without the "sessions" consent while consent was required. A session the app began without the consent now begins once the consent is given, unless the app ended it first.
 * Mitigated an issue where a device ID change without merge began a session that the app had already ended.

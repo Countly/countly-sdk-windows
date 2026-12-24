@@ -29,25 +29,25 @@ namespace CountlySDK.CountlyCommon.Server
         private string gzipAcceptingServerUrl = null;
         private bool requestCompressionBlocked = false;
 
-        public async Task<RequestResult> SendSession(string serverUrl, int rr, SessionEvent sessionEvent, CountlyUserDetails userDetails = null)
+        public async Task<RequestResult> SendSession(string serverUrl, int rr, SessionEvent sessionEvent, string userDetails = null)
         {
             string userDetailsJson = string.Empty;
 
             if (userDetails != null) {
-                userDetailsJson = "&user_details=" + UtilityHelper.EncodeDataForURL(RequestHelper.Json(userDetails));
+                userDetailsJson = "&user_details=" + UtilityHelper.EncodeDataForURL(userDetails);
             }
 
             return await Call(serverUrl, string.Format("{0}{1}&rr={2}", sessionEvent.Content, userDetailsJson, rr));
         }
 
-        public async Task<RequestResult> SendEvents(string serverUrl, string baseRequest, int rr, List<CountlyEvent> events, CountlyUserDetails userDetails = null)
+        public async Task<RequestResult> SendEvents(string serverUrl, string baseRequest, int rr, List<CountlyEvent> events, string userDetails = null)
         {
             string eventsJson = RequestHelper.Json(events);
 
             string userDetailsJson = string.Empty;
 
             if (userDetails != null) {
-                userDetailsJson = "&user_details=" + UtilityHelper.EncodeDataForURL(RequestHelper.Json(userDetails));
+                userDetailsJson = "&user_details=" + UtilityHelper.EncodeDataForURL(userDetails);
             }
 
             return await Call(serverUrl, string.Format("{0}&events={1}{2}&rr={3}", baseRequest, UtilityHelper.EncodeDataForURL(eventsJson), userDetailsJson, rr));
@@ -59,26 +59,26 @@ namespace CountlySDK.CountlyCommon.Server
             return await Call(serverUrl, string.Format("{0}&crash={1}&rr={2}", baseRequest, exceptionJson, rr));
         }
 
-        public async Task<RequestResult> SendUserDetails(string serverUrl, string baseRequest, int rr, CountlyUserDetails userDetails = null)
+        public async Task<RequestResult> SendUserDetails(string serverUrl, string baseRequest, int rr, string userDetails = null)
         {
             string userDetailsJson = string.Empty;
 
             if (userDetails != null) {
-                userDetailsJson = UtilityHelper.EncodeDataForURL(RequestHelper.Json(userDetails));
+                userDetailsJson = UtilityHelper.EncodeDataForURL(userDetails);
             }
 
             return await Call(serverUrl, string.Format("{0}&user_details={1}&rr={2}", baseRequest, userDetailsJson, rr));
         }
 
-        public async Task<RequestResult> SendUserPicture(string serverUrl, RequestHelper requestHelper, int rr, Stream imageStream, CountlyUserDetails userDetails = null)
+        public async Task<RequestResult> SendUserPicture(string serverUrl, string baseRequest, int rr, Stream imageStream, string userDetails = null)
         {
             string userDetailsJson = string.Empty;
 
             if (userDetails != null) {
-                userDetailsJson = "=" + UtilityHelper.EncodeDataForURL(RequestHelper.Json(userDetails));
+                userDetailsJson = "=" + UtilityHelper.EncodeDataForURL(userDetails);
             }
 
-            return await Call(serverUrl, string.Format("{0}&user_details={1}&rr={2}", await requestHelper.BuildRequest(), userDetailsJson, rr), imageStream);
+            return await Call(serverUrl, string.Format("{0}&user_details={1}&rr={2}", baseRequest, userDetailsJson, rr), imageStream);
         }
 
         public async Task<RequestResult> SendStoredRequest(string serverUrl, StoredRequest request, int rr)
@@ -86,8 +86,20 @@ namespace CountlySDK.CountlyCommon.Server
             return await Call(serverUrl, string.Format("{0}&rr={1}", request.Request, rr));
         }
 
+        /// <summary>
+        /// Sends a request that does not go through the request queue. While the consent is undecided it is not sent.
+        /// </summary>
+        /// <param name="serverUrl">the server</param>
+        /// <param name="requestPayload">the request</param>
+        /// <param name="endpoint">path of the request on the server</param>
+        /// <returns>the answer, without a response code when the request was not sent or not answered</returns>
         internal async Task<RequestResult> SendDirectRequest(string serverUrl, string requestPayload, string endpoint = "/o/sdk")
         {
+            if (Countly.Instance.ConsentIsUndecided) {
+                UtilityHelper.CountlyLogging("[ApiBase] SendDirectRequest, the consent is undecided, the request is not sent");
+                return new RequestResult();
+            }
+
             return await Call(serverUrl, string.Format("{0}", requestPayload), endpoint: endpoint);
         }
 

@@ -89,6 +89,20 @@ namespace CountlySDK.CountlyCommon
         }
 
         /// <summary>
+        /// Leaves the content zone because the consent is missing. With "EnableTempConsentMode" this is not as if the app leaves it:
+        /// once the consent is given, the settings can enter the zone and the content triggers work.
+        /// </summary>
+        internal void LeaveContentZone()
+        {
+            bool exitedByTheApp = _zoneExited;
+            ExitContentZone();
+            _zoneExited = exitedByTheApp || !Countly.Instance.TempConsentMode;
+        }
+
+        /// <summary>Whether the app has left the content zone and not entered it again.</summary>
+        internal bool ZoneExited { get { return _zoneExited; } }
+
+        /// <summary>
         /// Stops the content zone and the content triggers for good, when the SDK is halted.
         /// </summary>
         internal void Halt()
@@ -136,8 +150,8 @@ namespace CountlySDK.CountlyCommon
         private void OnTick(object state)
         {
             // Stop if Content consent was revoked while the zone was active (defense in depth; the
-            // consent-change handler also calls ExitContentZone, which disposes this timer).
-            if (!Countly.Instance.IsConsentGiven(ConsentFeatures.Content)) { ExitContentZone(); return; }
+            // consent-change handler also leaves the zone, which disposes this timer).
+            if (!Countly.Instance.IsConsentGiven(ConsentFeatures.Content)) { LeaveContentZone(); return; }
             lock (_lock) {
                 if (_waitForDelay > 0) { _waitForDelay--; return; }
                 if (!_shouldFetch || _fetching) { return; }
@@ -243,6 +257,14 @@ namespace CountlySDK.CountlyCommon
                 if (early.SameAs(trigger)) { return; }
             }
             _earlyTriggers.Add(trigger);
+        }
+
+        /// <summary>
+        /// Forgets what was recorded before the behavior settings arrived, because the user has refused the consent or has changed.
+        /// </summary>
+        internal void ForgetEarlyTriggers()
+        {
+            lock (_triggerLock) { _earlyTriggers.Clear(); }
         }
 
         // under _triggerLock: whether a matched trigger starts a round now; a trigger during a running
@@ -365,7 +387,7 @@ namespace CountlySDK.CountlyCommon
         // { key, segmentation|sg, dur } objects. Called by the content display on an action-event.
         public void RecordContentEvents(string eventJson)
         {
-            if (string.IsNullOrEmpty(eventJson)) { return; }
+            if (string.IsNullOrEmpty(eventJson) || Countly.Instance.ConsentIsUndecided) { return; }
             try {
                 JArray arr = JArray.Parse(eventJson);
                 bool recorded = false;

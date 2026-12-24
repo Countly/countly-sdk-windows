@@ -80,6 +80,7 @@ CountlySDK.CountlyCommon.CountlyBase.FlushQueues() method void
 CountlySDK.CountlyCommon.CountlyBase.GetDeviceIDType() method DeviceIdType
 CountlySDK.CountlyCommon.CountlyBase.GetDeviceId() method Task<string> static
 CountlySDK.CountlyCommon.CountlyBase.GetLocationParams() method Dictionary<string, object> protected
+CountlySDK.CountlyCommon.CountlyBase.GiveAllConsents() method Task
 CountlySDK.CountlyCommon.CountlyBase.Halt() method void static
 CountlySDK.CountlyCommon.CountlyBase.Init(CountlyConfig) method Task abstract
 CountlySDK.CountlyCommon.CountlyBase.InitBase(CountlyConfig) method Task protected
@@ -108,6 +109,7 @@ CountlySDK.CountlyCommon.CountlyBase.RecordUnhandledException(string, string) me
 CountlySDK.CountlyCommon.CountlyBase.RecordView(string) method Task<bool>
 CountlySDK.CountlyCommon.CountlyBase.RecordView(string, Segmentation) method Task<bool>
 CountlySDK.CountlyCommon.CountlyBase.RemoteConfig() method RemoteConfig
+CountlySDK.CountlyCommon.CountlyBase.RemoveAllConsents() method Task
 CountlySDK.CountlyCommon.CountlyBase.RemoveDifferentAppKeysFromQueue() method void
 CountlySDK.CountlyCommon.CountlyBase.ReplaceAllAppKeysInQueueWithCurrentAppKey() method void
 CountlySDK.CountlyCommon.CountlyBase.SaveEvents() method bool protected abstract
@@ -150,6 +152,7 @@ CountlySDK.CountlyCommon.Entities.CountlyConfigBase.DisableSDKBehaviorSettingsUp
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.EnableBackendMode() method CountlyConfigBase
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.EnableRemoteConfigAutomaticTriggers() method CountlyConfigBase
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.EnableRequestCompression() method CountlyConfigBase
+CountlySDK.CountlyCommon.Entities.CountlyConfigBase.EnableTempConsentMode() method CountlyConfigBase
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.GlobalContentCallback property System.Action { get; set; }
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.LogListener property System.Action<string, LogLevel> { get; set; }
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.MaxBreadcrumbCount field int

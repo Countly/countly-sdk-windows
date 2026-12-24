@@ -671,6 +671,17 @@
             Saves user details info to the storage
             </summary>
         </member>
+        <member name="P:CountlySDK.CountlyCommon.CountlyBase.TempConsentMode">
+            <summary>
+            Whether "EnableTempConsentMode" is on, which has no effect in backend mode
+            </summary>
+        </member>
+        <member name="P:CountlySDK.CountlyCommon.CountlyBase.ConsentIsUndecided">
+            <summary>
+            True with "EnableTempConsentMode" while consent is required and the current user has neither given nor refused it.
+            Until then the SDK records into memory, and nothing recorded is sent or stored.
+            </summary>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.StartUpdateTimer">
             <summary>
             Starts the update timer, unless it runs already. It runs from the app's "SessionBegin" to its "SessionEnd",
@@ -706,7 +717,7 @@
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.FetchSettingsAfterMerge">
             <summary>
             Fetches the SDK behavior settings that a device ID change with merge has put off, once its merge request has left
-            the queue: sent, or removed without being sent
+            the queue: sent, or removed without being sent. Also starts the features that the answer of the user has put off.
             </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.IsHeldBack(System.String,System.Int32)">
@@ -834,7 +845,7 @@
             <param name="Segmentation">Segmentation object to associate with the event, can be null</param>
             <returns>True if event is uploaded successfully, False - queued for delayed upload</returns>
         </member>
-        <member name="M:CountlySDK.CountlyCommon.CountlyBase.RecordEventFromApp(System.String,System.Int32,System.Nullable{System.Double},System.Nullable{System.Double},CountlySDK.Segmentation)">
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.RecordEventFromApp(System.String,System.Int32,System.Nullable{System.Double},System.Nullable{System.Double},CountlySDK.Segmentation,System.Nullable{System.Int32})">
             <summary>
             Checks an event of the app, also the one an ended timed event records, cuts it to the limits and records it
             </summary>
@@ -843,6 +854,7 @@
             <param name="Sum">Sum to associate with the event</param>
             <param name="Duration">Event duration</param>
             <param name="Segmentation">Segmentation object to associate with the event, can be null</param>
+            <param name="visit">see 'RecordEventWithTrigger'</param>
             <returns>True if event is uploaded successfully, False - queued for delayed upload or rejected</returns>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.RecordEventInternal(System.String,System.Int32,System.Nullable{System.Double},System.Nullable{System.Double},CountlySDK.Segmentation)">
@@ -855,10 +867,10 @@
             <param name="Segmentation">Segmentation object to associate with the event, can be null</param>
             <returns>True if event is uploaded successfully, False - queued for delayed upload</returns>
         </member>
-        <member name="M:CountlySDK.CountlyCommon.CountlyBase.RecordEventWithTrigger(System.String,System.Int32,System.Nullable{System.Double},System.Nullable{System.Double},CountlySDK.Segmentation,CountlySDK.CountlyCommon.ContentTrigger)">
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.RecordEventWithTrigger(System.String,System.Int32,System.Nullable{System.Double},System.Nullable{System.Double},CountlySDK.Segmentation,CountlySDK.CountlyCommon.ContentTrigger,System.Nullable{System.Int32})">
             <summary>
             Records an event and tells the content module about it, by the given trigger, or by its key
-            when none is given.
+            when none is given. The visit is 'currentVisit' from before the caller read something of the user, else null.
             </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.NotifyContentTrigger(CountlySDK.CountlyCommon.ContentTrigger)">
@@ -956,7 +968,7 @@
             Takes the changed user details for the request that is built next. A change after this call is not part of that
             request, so it marks them as changed again and is sent with a later one.
             </summary>
-            <returns>the user details, null when they have no change to send or the "users" consent is not given</returns>
+            <returns>the user details as json, because another user can come before the request is built; null when they have no change to send or the "users" consent is not given</returns>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.EndUserDetailsSend(System.Boolean)">
             <summary>
@@ -989,7 +1001,12 @@
             removed, from the storage too
             </summary>
         </member>
-        <member name="M:CountlySDK.CountlyCommon.CountlyBase.RecordCustomModifiers">
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.ForgetUser">
+            <summary>
+            Drops the user details, deletes their file, and forgets the content triggers that wait for the SDK behavior settings
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.RecordCustomModifiers(System.Int32)">
             <summary>
             Queues the pending custom property modifiers as their own user details request, under the current device ID.
             Used when automatic sending is disabled, since the user details are then re-sent whole on every save and can't carry one-shot modifiers,
@@ -1001,10 +1018,12 @@
             Takes the pending custom property modifiers for a request, or drops them when 'Users' consent is not given
             </summary>
         </member>
-        <member name="M:CountlySDK.CountlyCommon.CountlyBase.AddUserDetailsRequest(System.String)">
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.AddUserDetailsRequest(System.String,System.Int32)">
             <summary>
             Adds a user details request with the given json to the request queue
             </summary>
+            <param name="userDetails">the json</param>
+            <param name="visit">'currentVisit' from before the consent was checked, see 'AddRequest'</param>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.SentPropertyNames(System.String)">
             <summary>
@@ -1053,14 +1072,16 @@
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.AddCrashBreadCrumbInternal(System.String)">
             <summary>
-            Adds a breadcrumb the app recorded, cut to the value size limit; the oldest one is dropped when the breadcrumb limit is reached
+            Adds a breadcrumb the app recorded, cut to the value size limit; the oldest one is dropped when the breadcrumb limit is reached.
+            With "EnableTempConsentMode" it is ignored without the consent for crashes.
             </summary>
             <param name="breadCrumb">breadcrumb text, must not be null</param>
         </member>
-        <member name="M:CountlySDK.CountlyCommon.CountlyBase.SendRequestWithEmptyLocation">
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.SendRequestWithEmptyLocation(System.Nullable{System.Int32})">
             <summary>
             Sends a request with an empty "location" parameter.
             </summary>
+            <param name="visit">see 'AddRequest'</param>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.RemoveTooOldRequests">
             <summary>
@@ -1070,6 +1091,39 @@
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.IsRequestTooOld(System.String,System.Int64)">
             <summary>Reads the 'timestamp' parameter (unix ms) out of a request string; unparsable requests are kept.</summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.AddRequest(System.String,System.Boolean,System.Nullable{System.Int32})">
+            <summary>
+            Adds a request to the request queue, or to the ones in memory while the consent is undecided
+            </summary>
+            <param name="networkRequest">the request</param>
+            <param name="isIdMerge">whether the request merges two device IDs</param>
+            <param name="visit">'currentVisit' from before the consent was checked: when the data of that visit is deleted meanwhile, the request is dropped. Null when the request does not depend on it</param>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.HoldRequest(System.String,System.Boolean)">
+            <summary>
+            Keeps a request in memory until the user answers, behind the events recorded before it. When more wait than the
+            request queue may hold, the oldest ones are dropped. Called with sync held.
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.HoldEventsAsRequest">
+            <summary>
+            Moves the held events into one held request, with the current app key and device ID. Called with sync held.
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.HoldException(CountlySDK.Entities.ExceptionEvent,System.Int32)">
+            <summary>
+            Keeps a crash report in memory while the consent is undecided. Called with sync held.
+            </summary>
+            <param name="exceptionEvent">the crash report</param>
+            <param name="visit">'currentVisit' from before the consent was checked, see 'AddRequest'</param>
+            <returns>false when the crash report has to be stored, true when nothing is left to do for it</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.ReportDroppedRequests">
+            <summary>
+            Reports the held requests that were dropped since the last call. Not done where they are dropped, because a log
+            listener is code of the app and must not run there with sync held.
+            </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.SessionUpdateIntervalMs">
             <summary>
@@ -1196,6 +1250,11 @@
             app key change. Ignored in backend mode.
             </summary>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.RequestsOfCurrentApp(System.Collections.Generic.Queue{CountlySDK.CountlyCommon.Entities.StoredRequest})">
+            <summary>
+            Returns the requests that have the current app key, in their order
+            </summary>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.AttemptToSendStoredRequests">
             <summary>
             Starts sending the stored requests, events and crash reports right away, without waiting for the next session
@@ -1245,8 +1304,9 @@
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.KeepOwnerOfRecordedData">
             <summary>
             Makes the recorded events and crash reports keep the current app key and device ID: what waits is moved into the
-            request queue, and what is being sent follows when its send fails. Called with sync held, the last time in the
-            same step as the app key or the device ID changes, so that nothing recorded before is left behind.
+            request queue, events that wait for the answer of the user into a held request, and what is being sent follows when
+            its send fails. Called with sync held, the last time in the same step as the app key or the device ID changes, so
+            that nothing recorded before is left behind.
             </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.EndSend">
@@ -1280,6 +1340,79 @@
             <summary>
             Brings a server or app that is new to this device up to date: sends the consent state while consent is required,
             fetches the SDK behavior settings and downloads the remote config values when automatic download triggers are enabled
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.IsConsentGiven(CountlySDK.CountlyCommon.CountlyBase.ConsentFeatures)">
+            <summary>
+            Tells whether a feature may work now: with the consent of the user, or while the consent is undecided when the feature
+            only records
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.HasConsent(CountlySDK.CountlyCommon.CountlyBase.ConsentFeatures)">
+            <summary>
+            Tells whether the user has given the consent for a feature, or none is required
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.GiveAllConsents">
+            <summary>
+            Gives the consent for all features. With "EnableTempConsentMode" on the config, the answer of the user also stores
+            and sends what was recorded before it. Ignored while consent is not required, and in backend mode.
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.RemoveAllConsents">
+            <summary>
+            Removes the consent for all features. With "EnableTempConsentMode" on the config, the answer of the user also
+            deletes what was recorded before it. Ignored while consent is not required, and in backend mode.
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.ConsentForAllFeatures(System.Boolean)">
+            <summary>
+            Returns the same consent value for every feature
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.IsForAllFeatures(System.Collections.Generic.Dictionary{CountlySDK.CountlyCommon.CountlyBase.ConsentFeatures,System.Boolean})">
+            <summary>
+            Tells whether the values give or refuse the consent for all features: every feature is named, with the same value
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.AnswerConsent(System.Boolean)">
+            <summary>
+            Takes the answer of the user while the consent is undecided. In one step the consent is given or refused, what was
+            recorded is stored or deleted, and the consent state is queued, with a location erase after a refusal. Then the queue is
+            sent, and what waited for the answer starts.
+            </summary>
+            <param name="given">true when the user gives the consent, false when the user refuses it</param>
+            <returns>false when the consent is not undecided, so that the call is a normal consent change</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.StartServerFeatures">
+            <summary>
+            Starts the features that need the server after the answer of the user, those that have the consent, and sends the
+            settings fetch and the health check that waited for the answer
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.DeleteHeldData">
+            <summary>
+            Deletes what waits for the answer of the user and what the SDK keeps about the session, the views, the timed events and the
+            pending custom property modifiers. Called with sync held, after the consent is refused or the device ID has changed: a
+            call that finds the new 'currentVisit' must find that too.
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.OnConsentUndecided">
+            <summary>
+            Drops what does not count any more when the consent becomes undecided: the content zone, the consent from before, and
+            that user details wait for an upload, because they are in the request queue already. Called with sync held.
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.QueueDataOfEarlierRun">
+            <summary>
+            Moves the events, crash reports and user details that an earlier run could not send into the request queue, because they
+            do not depend on the answer of the user in this run. Called with sync held.
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.OnSettingsApplied">
+            <summary>
+            With "EnableTempConsentMode", makes the consent undecided when the SDK behavior settings require it from now on, unless
+            the config gives or refuses it for all features. What was recorded before is sent as usual.
             </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.AddConsentRequest(System.Collections.Generic.Dictionary{CountlySDK.CountlyCommon.CountlyBase.ConsentFeatures,System.Boolean})">
@@ -1491,6 +1624,11 @@
             Settings answer says it reads them.
             </summary>
         </member>
+        <member name="F:CountlySDK.CountlyCommon.Entities.CountlyConfigBase.tempConsentModeEnabled">
+            <summary>
+            When true, the SDK records into memory until the user gives or removes the consent for all features.
+            </summary>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.Entities.CountlyConfigBase.DisableLocation">
             <summary>
             Disabled the location tracking on the Countly server
@@ -1517,6 +1655,7 @@
             Sets maximum size of the request queue, default value is 1000
             The queue is cut to this size only in backend mode. In both modes, a slow server answer starts a pause only when at
             most a share of this size waits at that moment; a pause that has started goes on while the queue fills up
+            With "EnableTempConsentMode" it also limits what waits in memory for the answer of the user, the oldest is dropped
             </summary>
             <param name="requestQueueMaxSize">new request queue size</param> 
             <returns>Config for the call chaining</returns>
@@ -1640,6 +1779,17 @@
             Disables automatically opting the user into A/B tests when Remote Config values are
             downloaded. Auto opt-in is enabled by default; call this to enroll manually instead
             (via RemoteConfig().EnrollIntoABTestsForKeys).
+            </summary>
+            <returns>Config for call chaining</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.Entities.CountlyConfigBase.EnableTempConsentMode">
+            <summary>
+            Until the user gives or removes the consent for all features, the SDK records as with consent, but keeps
+            everything in memory and sends nothing. "GiveAllConsents" stores and sends what was recorded,
+            "RemoveAllConsents" deletes it. What was recorded is lost when the app ends before the answer. Remote config,
+            feedback and content wait for the consent. The answer is not stored, so give or remove the consent after every
+            init. After a device ID change without merge the next user has not answered yet. Has an effect only while consent
+            is required. With this option consent is given and removed for all features at once only. Off by default.
             </summary>
             <returns>Config for call chaining</returns>
         </member>
@@ -1975,6 +2125,15 @@
         <member name="M:CountlySDK.CountlyCommon.WidgetActionParser.StripParam(System.String,System.String)">
             <summary>Returns the URL with the given query parameter removed (base URL if none remain).</summary>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.Server.ApiBase.SendDirectRequest(System.String,System.String,System.String)">
+            <summary>
+            Sends a request that does not go through the request queue. While the consent is undecided it is not sent.
+            </summary>
+            <param name="serverUrl">the server</param>
+            <param name="requestPayload">the request</param>
+            <param name="endpoint">path of the request on the server</param>
+            <returns>the answer, without a response code when the request was not sent or not answered</returns>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.Server.ApiBase.ResetRequestCompression(System.Boolean)">
             <summary>
             Sets whether the developer turned request compression on, and forgets which server said it
@@ -2189,6 +2348,15 @@
             <param name="appKey">If it is empty or null, defaults to app key given in the config</param>
             <param name="timestamp">Defaults to current timestamp if not provided</param>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.ModuleContent.LeaveContentZone">
+            <summary>
+            Leaves the content zone because the consent is missing. With "EnableTempConsentMode" this is not as if the app leaves it:
+            once the consent is given, the settings can enter the zone and the content triggers work.
+            </summary>
+        </member>
+        <member name="P:CountlySDK.CountlyCommon.ModuleContent.ZoneExited">
+            <summary>Whether the app has left the content zone and not entered it again.</summary>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.ModuleContent.Halt">
             <summary>
             Stops the content zone and the content triggers for good, when the SDK is halted.
@@ -2210,6 +2378,11 @@
             <summary>
             The behavior settings answer of this run arrived and was applied, or none will arrive. The
             first remembered trigger the answer lists starts a round.
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.ModuleContent.ForgetEarlyTriggers">
+            <summary>
+            Forgets what was recorded before the behavior settings arrived, because the user has refused the consent or has changed.
             </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.ModuleContent.RunRound">
@@ -2398,7 +2571,7 @@
         </member>
         <member name="M:CountlySDK.CountlyCommon.ModuleHealthCheck.SaveState">
             <summary>
-            Stores all counters, the method usage and log codes included
+            Stores all counters, the method usage and log codes included. While the consent is undecided they stay in memory only.
             </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.ModuleHealthCheck.Snapshot">
@@ -2419,7 +2592,8 @@
             <summary>
             Sends the health check once per SDK start, as a direct request. Once the server confirms it, the reported
             amounts are taken away from the counters; otherwise everything is sent again at the next start. Logs
-            nothing at warning or error level, since such a log would be counted here again.
+            nothing at warning or error level, since such a log would be counted here again. Not sent while the consent is
+            undecided.
             </summary>
         </member>
         <member name="T:CountlySDK.CountlyCommon.HealthSnapshot">
@@ -2586,7 +2760,7 @@
             <summary>
             Network fetch of SDK Behavior Settings (direct, off-queue, /o/sdk?method=sc).
             No-op when updates are disabled. Always (re)starts the refresh timer when enabled,
-            so periodic refresh survives a failed fetch.
+            so periodic refresh survives a failed fetch. Put off while the consent is undecided.
             </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.ModuleServerConfig.OnFetchSettled(System.Boolean)">

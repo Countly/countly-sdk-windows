@@ -128,6 +128,8 @@ namespace CountlySDK.CountlyCommon
         private bool sendingToTheEnd;
         // the SDK behavior settings are fetched for the new device ID once its merge request is sent
         private bool fetchSettingsAfterMerge;
+        // the same for what waits for the answer of the user, when the answer comes while a merge request of this run is in the queue
+        private bool startFeaturesAfterMerge;
 
         private static CountlyUserDetails userDetails;
         // User details info
@@ -220,6 +222,34 @@ namespace CountlySDK.CountlyCommon
         internal bool consentRequired = false;
         internal Dictionary<ConsentFeatures, bool> givenConsent = new Dictionary<ConsentFeatures, bool>();
 
+        // Whether the consent of the current user is given or refused for all features, by the config or by a call; used only with 'EnableTempConsentMode'
+        private bool consentAnswered;
+        // The answer that came while the init was still loading the stored data, null when none came
+        private bool? answerDuringInit;
+        // What is recorded while the consent is undecided, in memory only. The stored queues hold only what does not depend on the answer
+        private readonly List<CountlyEvent> heldEvents = new List<CountlyEvent>();
+        private Queue<StoredRequest> heldRequests = new Queue<StoredRequest>();
+        // How many held requests were dropped, because too many waited, and are not reported yet
+        private int droppedRequests;
+        // Changes with a refusal and with another user. A call that records notes it before it checks the consent; when it is another
+        // one at the time the call stores something, that belongs to the visit before. Volatile, because the calls read it without sync
+        internal volatile int currentVisit;
+        // The features that work with answers of the server
+        private static readonly ConsentFeatures[] serverFeatures = {
+            ConsentFeatures.Push, ConsentFeatures.Feedback, ConsentFeatures.StarRating, ConsentFeatures.RemoteConfig, ConsentFeatures.Content
+        };
+
+        /// <summary>
+        /// Whether "EnableTempConsentMode" is on, which has no effect in backend mode
+        /// </summary>
+        internal bool TempConsentMode { get { return Configuration != null && Configuration.tempConsentModeEnabled && !Configuration.backendMode; } }
+
+        /// <summary>
+        /// True with "EnableTempConsentMode" while consent is required and the current user has neither given nor refused it.
+        /// Until then the SDK records into memory, and nothing recorded is sent or stored.
+        /// </summary>
+        internal bool ConsentIsUndecided { get { return TempConsentMode && consentRequired && !consentAnswered; } }
+
         internal enum ConsentChangedAction
         {
             Initialization,
@@ -262,6 +292,7 @@ namespace CountlySDK.CountlyCommon
                 return;
             }
 
+            int visit = currentVisit;
             if (!sessionRunning || !SessionsCanBeTracked()) {
                 UtilityHelper.CountlyLogging("[CountlyBase] UpdateSessionInternal, no session to update, sending only the stored data");
                 await SendStoredData();
@@ -289,7 +320,7 @@ namespace CountlySDK.CountlyCommon
             }
 
             string request = await requestHelper.BuildRequest(requestParams);
-            await AddRequest(request);
+            await AddRequest(request, visit: visit);
             await Upload();
         }
 
@@ -328,6 +359,7 @@ namespace CountlySDK.CountlyCommon
 
             moduleHealthCheck?.SaveState();
 
+            int visit = currentVisit;
             if (!sessionRunning) {
                 UtilityHelper.CountlyLogging("[CountlyBase] EndSessionInternal, no session is running, ignoring session end");
                 return;
@@ -365,7 +397,7 @@ namespace CountlySDK.CountlyCommon
             }
 
             string request = await requestHelper.BuildRequest(requestParams);
-            await AddRequest(request);
+            await AddRequest(request, visit: visit);
             await Upload();
         }
 
@@ -376,6 +408,7 @@ namespace CountlySDK.CountlyCommon
         internal async Task<bool> Upload()
         {
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'Upload'");
+            ReportDroppedRequests();
 
             if (moduleServerConfig != null && !moduleServerConfig.GetNetworkingEnabled()) {
                 UtilityHelper.CountlyLogging("[CountlyBase] Upload, networking disabled by server config, skipping upload");
@@ -434,7 +467,7 @@ namespace CountlySDK.CountlyCommon
                     exC = Exceptions.Count;
                     evC = Events.Count;
                     rC = StoredRequests.Count;
-                    isChanged = !Configuration.autoSendUserDetails && UserDetails.isChanged && IsConsentGiven(ConsentFeatures.Users);
+                    isChanged = !Configuration.autoSendUserDetails && UserDetails.isChanged && HasConsent(ConsentFeatures.Users);
                 }
 
                 UtilityHelper.CountlyLogging("[CountlyBase] Upload, after one loop, " + sC + " " + exC + " " + evC + " " + rC + " " + isChanged);
@@ -530,17 +563,26 @@ namespace CountlySDK.CountlyCommon
 
         /// <summary>
         /// Fetches the SDK behavior settings that a device ID change with merge has put off, once its merge request has left
-        /// the queue: sent, or removed without being sent
+        /// the queue: sent, or removed without being sent. Also starts the features that the answer of the user has put off.
         /// </summary>
         private void FetchSettingsAfterMerge()
         {
+            bool fetch, start;
             lock (sync) {
-                if (!fetchSettingsAfterMerge || MergeRequestWaits()) {
+                fetch = fetchSettingsAfterMerge;
+                start = startFeaturesAfterMerge;
+                if (!(fetch || start) || MergeRequestWaits()) {
                     return;
                 }
                 fetchSettingsAfterMerge = false;
+                startFeaturesAfterMerge = false;
             }
-            _ = moduleServerConfig?.FetchServerConfig();
+            if (fetch) {
+                _ = moduleServerConfig?.FetchServerConfig();
+            }
+            if (start) {
+                _ = StartServerFeatures();
+            }
         }
 
         /// <summary>
@@ -675,7 +717,7 @@ namespace CountlySDK.CountlyCommon
 
             if (sessionEvent != null) {
                 int remainingRequests = GetRemainingRequestCount();
-                CountlyUserDetails sentDetails = TakeChangedUserDetails();
+                string sentDetails = TakeChangedUserDetails();
                 RequestResult requestResult = await Api.Instance.SendSession(ServerUrl, remainingRequests, sessionEvent, sentDetails);
 
                 if (requestResult != null && requestResult.IsSuccess()) {
@@ -826,6 +868,7 @@ namespace CountlySDK.CountlyCommon
             UtilityHelper.CountlyLogging("[CountlyBase] EndEvent : key = " + key + ", segmentation = " + segmentation + ", count = " + count + ", sum = " + sum);
             moduleHealthCheck?.RecordUsage("events", "end");
 
+            int visit = currentVisit;
             if (!IsConsentGiven(ConsentFeatures.Events)) {
                 return;
             }
@@ -836,16 +879,15 @@ namespace CountlySDK.CountlyCommon
                 return;
             }
 
-            if (!TimedEvents.ContainsKey(key)) {
+            if (!TimedEvents.TryGetValue(key, out DateTime startTime)) {
                 UtilityHelper.CountlyLogging("[CountlyBase] EndEvent : Time event with key '" + key + "' doesn't exist.", LogLevel.WARNING);
                 ModuleHealthCheck.Track("w720", "events");
                 return;
             }
 
-            DateTime startTime = TimedEvents[key];
             double duration = (DateTime.Now - startTime).TotalSeconds;
 
-            await RecordEventFromApp(key, count, sum, duration, segmentation);
+            await RecordEventFromApp(key, count, sum, duration, segmentation, visit);
 
             TimedEvents.Remove(key);
         }
@@ -941,8 +983,9 @@ namespace CountlySDK.CountlyCommon
         /// <param name="Sum">Sum to associate with the event</param>
         /// <param name="Duration">Event duration</param>
         /// <param name="Segmentation">Segmentation object to associate with the event, can be null</param>
+        /// <param name="visit">see 'RecordEventWithTrigger'</param>
         /// <returns>True if event is uploaded successfully, False - queued for delayed upload or rejected</returns>
-        internal Task<bool> RecordEventFromApp(string Key, int Count, double? Sum, double? Duration, Segmentation Segmentation)
+        internal Task<bool> RecordEventFromApp(string Key, int Count, double? Sum, double? Duration, Segmentation Segmentation, int? visit = null)
         {
             if (!IsInitialized()) {
                 UtilityHelper.CountlyLogging("SDK must initialized before calling 'RecordEvent'", LogLevel.WARNING);
@@ -967,7 +1010,7 @@ namespace CountlySDK.CountlyCommon
 
             Segmentation segments = UtilityHelper.RemoveExtraSegments(Segmentation, config.MaxSegmentationValues, "events");
             segments = UtilityHelper.FixSegmentKeysAndValues(segments, config.MaxKeyLength, config.MaxValueSize, "events");
-            return RecordEventWithTrigger(Key, Count, Sum, Duration, segments, trigger);
+            return RecordEventWithTrigger(Key, Count, Sum, Duration, segments, trigger, visit);
         }
 
         /// <summary>
@@ -985,9 +1028,9 @@ namespace CountlySDK.CountlyCommon
 
         /// <summary>
         /// Records an event and tells the content module about it, by the given trigger, or by its key
-        /// when none is given.
+        /// when none is given. The visit is 'currentVisit' from before the caller read something of the user, else null.
         /// </summary>
-        internal async Task<bool> RecordEventWithTrigger(string Key, int Count, double? Sum, double? Duration, Segmentation Segmentation, ContentTrigger trigger)
+        internal async Task<bool> RecordEventWithTrigger(string Key, int Count, double? Sum, double? Duration, Segmentation Segmentation, ContentTrigger trigger, int? visit = null)
         {
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'RecordEventInternal'");
             if (moduleServerConfig != null && !moduleServerConfig.GetTrackingEnabled()) {
@@ -1007,15 +1050,27 @@ namespace CountlySDK.CountlyCommon
                 moduleServerConfig.FilterEventSegmentation(Key, Segmentation);
             }
             if (!Countly.Instance.IsServerURLCorrect(ServerUrl)) { return false; }
+            visit = visit ?? currentVisit;
             if (!CheckConsentOnKey(Key)) { return true; }
 
             TimeInstant timeInstant = timeHelper.GetUniqueInstant();
             CountlyEvent cEvent = new CountlyEvent(Key, Count, Sum, Duration, Segmentation, timeInstant.Timestamp);
 
-            bool saveSuccess = false;
+            bool saveSuccess = true;
             lock (sync) {
-                Events.Add(cEvent);
-                saveSuccess = SaveEvents();
+                if (visit != currentVisit) {
+                    return true;
+                }
+                if (ConsentIsUndecided) {
+                    heldEvents.Add(cEvent);
+                    // 15 events per request, as 'UploadEvents' sends them
+                    if (heldEvents.Count == 15) {
+                        HoldEventsAsRequest();
+                    }
+                } else {
+                    Events.Add(cEvent);
+                    saveSuccess = SaveEvents();
+                }
             }
 
             if (Configuration.autoSendUserDetails) {
@@ -1082,7 +1137,7 @@ namespace CountlySDK.CountlyCommon
                 exC = Exceptions.Count;
                 evC = (int)Math.Floor((double)(Events.Count / 15)); // in UploadEvents() function Math.Min is used to send events by 15 chunks
                 rC = StoredRequests.Count;
-                uC = UserDetails.isChanged && IsConsentGiven(ConsentFeatures.Users) ? 1 : 0;
+                uC = UserDetails.isChanged && HasConsent(ConsentFeatures.Users) ? 1 : 0;
             }
 
             return sC + exC + evC + rC + uC;
@@ -1106,7 +1161,7 @@ namespace CountlySDK.CountlyCommon
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'UploadEvents'");
             List<CountlyEvent> eventsToSend = null;
             int remainingRequests = 0;
-            CountlyUserDetails sentDetails = null;
+            string sentDetails = null;
             string baseRequest = null;
 
             lock (sync) {
@@ -1295,6 +1350,7 @@ namespace CountlySDK.CountlyCommon
                 return true;
             }
             if (!IsServerURLCorrect(ServerUrl)) { return false; }
+            int visit = currentVisit;
             if (!IsConsentGiven(ConsentFeatures.Crashes)) { return true; }
             if (error == null && string.IsNullOrEmpty(stackTrace)) {
                 UtilityHelper.CountlyLogging("[CountlyBase] RecordException, both the title and the stack trace are missing, ignoring", LogLevel.WARNING);
@@ -1310,10 +1366,12 @@ namespace CountlySDK.CountlyCommon
             ExceptionEvent eEvent = new ExceptionEvent(UtilityHelper.TrimKey(error, config.MaxKeyLength, "crashes", "w205"), UtilityHelper.ManipulateStackTrace(stackTrace, Configuration.MaxStackTraceLinesPerThread, Configuration.MaxStackTraceLineLength, "crashes") ?? string.Empty, unhandled, string.Join("\n", CrashBreadcrumbs.ToArray()), run, AppVersion, segmentation, DeviceData);
 
             if (!unhandled) {
-                bool saveSuccess = false;
+                bool saveSuccess = true;
                 lock (sync) {
-                    Exceptions.Add(eEvent);
-                    saveSuccess = SaveExceptions();
+                    if (!HoldException(eEvent, visit)) {
+                        Exceptions.Add(eEvent);
+                        saveSuccess = SaveExceptions();
+                    }
                 }
 
                 if (saveSuccess) {
@@ -1326,7 +1384,11 @@ namespace CountlySDK.CountlyCommon
             } else {
                 //since it's unhandled, we assume that the app is gonna crash soon
                 //only save the exception and upload it later
-                SaveUnhandledException(eEvent);
+                lock (sync) {
+                    if (!HoldException(eEvent, visit)) {
+                        SaveUnhandledException(eEvent);
+                    }
+                }
                 return false;
             }
         }
@@ -1423,10 +1485,10 @@ namespace CountlySDK.CountlyCommon
         {
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'UploadUserDetails'");
             if (!IsServerURLCorrect(ServerUrl)) { return false; }
-            if (!IsConsentGiven(ConsentFeatures.Users)) { return true; }
+            if (!HasConsent(ConsentFeatures.Users)) { return true; }
 
             int remainingRequests;
-            CountlyUserDetails sentDetails;
+            string sentDetails;
             string baseRequest;
             lock (sync) {
                 //upload only when needed
@@ -1477,15 +1539,17 @@ namespace CountlySDK.CountlyCommon
         /// Takes the changed user details for the request that is built next. A change after this call is not part of that
         /// request, so it marks them as changed again and is sent with a later one.
         /// </summary>
-        /// <returns>the user details, null when they have no change to send or the "users" consent is not given</returns>
-        private CountlyUserDetails TakeChangedUserDetails()
+        /// <returns>the user details as json, because another user can come before the request is built; null when they have no change to send or the "users" consent is not given</returns>
+        private string TakeChangedUserDetails()
         {
-            userDetailsInFlight = UserDetails.isChanged && IsConsentGiven(ConsentFeatures.Users);
-            if (!userDetailsInFlight) {
-                return null;
+            lock (sync) {
+                userDetailsInFlight = UserDetails.isChanged && HasConsent(ConsentFeatures.Users);
+                if (!userDetailsInFlight) {
+                    return null;
+                }
+                UserDetails.isChanged = false;
+                return RequestHelper.Json(UserDetails);
             }
-            UserDetails.isChanged = false;
-            return UserDetails;
         }
 
         /// <summary>
@@ -1520,10 +1584,10 @@ namespace CountlySDK.CountlyCommon
         internal bool HealthAreaAllowed(string area)
         {
             switch (area) {
-                case "sessions": return IsConsentGiven(ConsentFeatures.Sessions);
-                case "events": return IsConsentGiven(ConsentFeatures.Events);
-                case "views": return IsConsentGiven(ConsentFeatures.Views);
-                case "crashes": return IsConsentGiven(ConsentFeatures.Crashes);
+                case "sessions": return HasConsent(ConsentFeatures.Sessions);
+                case "events": return HasConsent(ConsentFeatures.Events);
+                case "views": return HasConsent(ConsentFeatures.Views);
+                case "crashes": return HasConsent(ConsentFeatures.Crashes);
                 default: return false;
             }
         }
@@ -1533,40 +1597,52 @@ namespace CountlySDK.CountlyCommon
         /// </summary>
         protected async void OnUserDetailsChanged()
         {
+            int visit = currentVisit;
             if (!IsConsentGiven(ConsentFeatures.Users)) {
                 DropUserDetails();
                 return;
             }
 
-            UserDetails.isChanged = true;
-            UserDetails.isNotificationEnabled = false;
+            bool undecided;
+            lock (sync) {
+                if (visit != currentVisit) {
+                    return;
+                }
+                undecided = ConsentIsUndecided;
+                // while the consent is undecided they are recorded below, and no request of an earlier run may take them along
+                UserDetails.isChanged = !undecided;
+                UserDetails.isNotificationEnabled = false;
 
-            UserDetails.Picture = UtilityHelper.TrimUrl(UserDetails.Picture);
-            UserDetails.Name = UtilityHelper.TrimValue("Name", UserDetails.Name, Configuration.MaxValueSize);
-            UserDetails.Email = UtilityHelper.TrimValue("Email", UserDetails.Email, Configuration.MaxValueSize);
-            UserDetails.Phone = UtilityHelper.TrimValue("Phone", UserDetails.Phone, Configuration.MaxValueSize);
-            UserDetails.Gender = UtilityHelper.TrimValue("Gender", UserDetails.Gender, Configuration.MaxValueSize);
-            UserDetails.Username = UtilityHelper.TrimValue("Username", UserDetails.Username, Configuration.MaxValueSize);
-            UserDetails.Organization = UtilityHelper.TrimValue("Organization", UserDetails.Organization, Configuration.MaxValueSize);
+                UserDetails.Picture = UtilityHelper.TrimUrl(UserDetails.Picture);
+                UserDetails.Name = UtilityHelper.TrimValue("Name", UserDetails.Name, Configuration.MaxValueSize);
+                UserDetails.Email = UtilityHelper.TrimValue("Email", UserDetails.Email, Configuration.MaxValueSize);
+                UserDetails.Phone = UtilityHelper.TrimValue("Phone", UserDetails.Phone, Configuration.MaxValueSize);
+                UserDetails.Gender = UtilityHelper.TrimValue("Gender", UserDetails.Gender, Configuration.MaxValueSize);
+                UserDetails.Username = UtilityHelper.TrimValue("Username", UserDetails.Username, Configuration.MaxValueSize);
+                UserDetails.Organization = UtilityHelper.TrimValue("Organization", UserDetails.Organization, Configuration.MaxValueSize);
 
-            UserDetails._custom = UtilityHelper.FixSegmentKeysAndValues(UserDetails._custom, Configuration.MaxKeyLength, Configuration.MaxValueSize);
+                UserDetails._custom = UtilityHelper.FixSegmentKeysAndValues(UserDetails._custom, Configuration.MaxKeyLength, Configuration.MaxValueSize);
 
-            if (moduleServerConfig != null) {
-                UserDetails._custom = moduleServerConfig.FilterUserProperties(UserDetails._custom);
-            }
+                if (moduleServerConfig != null) {
+                    UserDetails._custom = moduleServerConfig.FilterUserProperties(UserDetails._custom);
+                }
 
-            UserDetails.isNotificationEnabled = true;
+                UserDetails.isNotificationEnabled = true;
 
-            if (!Configuration.backendMode) {
-                SaveUserDetails();
+                if (!Configuration.backendMode) {
+                    SaveUserDetails();
+                }
             }
 
             UtilityHelper.CountlyLogging("[Countly] OnUserDetailsChanged, autoSendUserDetails: [" + Configuration.autoSendUserDetails + "], if true they will be added to the RQ");
 
             if (Configuration.autoSendUserDetails) {
-                await RecordUserDetails();
+                await RecordUserDetails(visit);
             } else {
-                await RecordCustomModifiers();
+                if (undecided) {
+                    await AddUserDetailsRequest(RequestHelper.Json(UserDetails), visit);
+                }
+                await RecordCustomModifiers(visit);
                 await Upload();
             }
         }
@@ -1590,7 +1666,17 @@ namespace CountlySDK.CountlyCommon
             }
         }
 
-        private async Task RecordUserDetails()
+        /// <summary>
+        /// Drops the user details, deletes their file, and forgets the content triggers that wait for the SDK behavior settings
+        /// </summary>
+        private async Task ForgetUser()
+        {
+            moduleContent?.ForgetEarlyTriggers();
+            DropUserDetails();
+            await Storage.Instance.DeleteFile(userDetailsFilename);
+        }
+
+        private async Task RecordUserDetails(int visit)
         {
             if (UserDetails == null) {
                 return;
@@ -1607,7 +1693,7 @@ namespace CountlySDK.CountlyCommon
 
             UserDetails.Clear();
 
-            await AddUserDetailsRequest(userDetails);
+            await AddUserDetailsRequest(userDetails, visit);
 
             return;
         }
@@ -1617,14 +1703,14 @@ namespace CountlySDK.CountlyCommon
         /// Used when automatic sending is disabled, since the user details are then re-sent whole on every save and can't carry one-shot modifiers,
         /// and before a device ID change without merge, so the modifiers stay with the user they were recorded for.
         /// </summary>
-        private async Task RecordCustomModifiers()
+        private async Task RecordCustomModifiers(int visit)
         {
             JObject modifiers = TakeConsentedCustomModifiers();
             if (modifiers == null) {
                 return;
             }
 
-            await AddUserDetailsRequest(new JObject { { "custom", modifiers } }.ToString(Formatting.None));
+            await AddUserDetailsRequest(new JObject { { "custom", modifiers } }.ToString(Formatting.None), visit);
         }
 
         /// <summary>
@@ -1644,14 +1730,16 @@ namespace CountlySDK.CountlyCommon
         /// <summary>
         /// Adds a user details request with the given json to the request queue
         /// </summary>
-        private async Task AddUserDetailsRequest(string userDetails)
+        /// <param name="userDetails">the json</param>
+        /// <param name="visit">'currentVisit' from before the consent was checked, see 'AddRequest'</param>
+        private async Task AddUserDetailsRequest(string userDetails, int visit)
         {
             Dictionary<string, object> requestParams = new Dictionary<string, object>() {
                 { "user_details", userDetails }
             };
 
             string request = await requestHelper.BuildRequest(requestParams);
-            await AddRequest(request);
+            await AddRequest(request, visit: visit);
             NotifyContentTrigger(ContentTrigger.UserProperties(SentPropertyNames(userDetails)));
         }
 
@@ -1706,13 +1794,22 @@ namespace CountlySDK.CountlyCommon
                 return false;
             }
 
-            if (!IsConsentGiven(ConsentFeatures.Users)) {
+            string baseRequest = null;
+            string sentDetails = null;
+            lock (sync) {
+                // in one step with the check, because another user can come right after it
+                if (HasConsent(ConsentFeatures.Users)) {
+                    baseRequest = requestHelper.BuildRequest(CurrentOwner());
+                    sentDetails = UserDetails.isChanged ? RequestHelper.Json(UserDetails) : null;
+                }
+            }
+            if (baseRequest == null) {
                 UtilityHelper.CountlyLogging("[CountlyBase] UploadUserPicture, 'Users' consent not given, ignoring");
                 return false;
             }
 
             TimeInstant timeInstant = timeHelper.GetUniqueInstant();
-            RequestResult requestResult = await Api.Instance.SendUserPicture(ServerUrl, requestHelper, GetRemainingRequestCount(), imageStream, (UserDetails.isChanged) ? UserDetails : null);
+            RequestResult requestResult = await Api.Instance.SendUserPicture(ServerUrl, baseRequest, GetRemainingRequestCount(), imageStream, sentDetails);
 
             bool uploaded = requestResult != null && requestResult.IsSuccess();
             if (!uploaded) {
@@ -1757,6 +1854,9 @@ namespace CountlySDK.CountlyCommon
 
                 consentRequired = false;
                 givenConsent.Clear();
+                heldEvents.Clear();
+                heldRequests.Clear();
+                droppedRequests = 0;
 
                 ServerUrl = null;
                 AppKey = null;
@@ -1768,6 +1868,7 @@ namespace CountlySDK.CountlyCommon
                 userDetailsInFlight = false;
                 sendingToTheEnd = false;
                 fetchSettingsAfterMerge = false;
+                startFeaturesAfterMerge = false;
 
                 //clear session things
                 startTime = new DateTime();
@@ -1847,7 +1948,8 @@ namespace CountlySDK.CountlyCommon
         }
 
         /// <summary>
-        /// Adds a breadcrumb the app recorded, cut to the value size limit; the oldest one is dropped when the breadcrumb limit is reached
+        /// Adds a breadcrumb the app recorded, cut to the value size limit; the oldest one is dropped when the breadcrumb limit is reached.
+        /// With "EnableTempConsentMode" it is ignored without the consent for crashes.
         /// </summary>
         /// <param name="breadCrumb">breadcrumb text, must not be null</param>
         internal void AddCrashBreadCrumbInternal(string breadCrumb)
@@ -1864,6 +1966,7 @@ namespace CountlySDK.CountlyCommon
                 return;
             }
 
+            int visit = currentVisit;
             string validLog = breadCrumb;
             if (breadCrumb.Length > Countly.Instance.Configuration.MaxValueSize) {
                 UtilityHelper.CountlyLogging("[CountlyBase] AddBreadCrumb: Max allowed breadcrumb length is " + Countly.Instance.Configuration.MaxValueSize + ", the breadcrumb is cut", LogLevel.WARNING);
@@ -1871,11 +1974,17 @@ namespace CountlySDK.CountlyCommon
                 validLog = UtilityHelper.Cut(breadCrumb, Countly.Instance.Configuration.MaxValueSize);
             }
 
-            if (Countly.Instance.CrashBreadcrumbs.Count >= Countly.Instance.Configuration.MaxBreadcrumbCount) {
-                Countly.Instance.CrashBreadcrumbs.Dequeue();
-            }
+            lock (sync) {
+                if (visit != currentVisit || (TempConsentMode && !IsConsentGiven(ConsentFeatures.Crashes))) {
+                    return;
+                }
 
-            Countly.Instance.CrashBreadcrumbs.Enqueue(validLog);
+                if (Countly.Instance.CrashBreadcrumbs.Count >= Countly.Instance.Configuration.MaxBreadcrumbCount) {
+                    Countly.Instance.CrashBreadcrumbs.Dequeue();
+                }
+
+                Countly.Instance.CrashBreadcrumbs.Enqueue(validLog);
+            }
         }
 
         public static async Task<string> GetDeviceId()
@@ -1930,6 +2039,7 @@ namespace CountlySDK.CountlyCommon
                 return true;
             }
 
+            int visit = currentVisit;
             if (!IsConsentGiven(ConsentFeatures.Location)) { return true; }
 
             Dictionary<string, object> requestParams =
@@ -1958,7 +2068,7 @@ namespace CountlySDK.CountlyCommon
             if (requestParams.Count > 0) {
                 string request = await requestHelper.BuildRequest(requestParams);
                 //add the request to queue and upload it
-                await AddRequest(request);
+                await AddRequest(request, visit: visit);
                 return await Upload();
             }
 
@@ -1999,7 +2109,8 @@ namespace CountlySDK.CountlyCommon
         /// <summary>
         /// Sends a request with an empty "location" parameter.
         /// </summary>
-        internal async Task SendRequestWithEmptyLocation()
+        /// <param name="visit">see 'AddRequest'</param>
+        internal async Task SendRequestWithEmptyLocation(int? visit = null)
         {
             Dictionary<string, object> requestParams =
                new Dictionary<string, object> {
@@ -2007,7 +2118,7 @@ namespace CountlySDK.CountlyCommon
                };
 
             string request = await requestHelper.BuildRequest(requestParams);
-            await AddRequest(request);
+            await AddRequest(request, visit: visit);
         }
 
         public async Task<bool> DisableLocation()
@@ -2027,8 +2138,9 @@ namespace CountlySDK.CountlyCommon
                 UtilityHelper.CountlyLogging("[CountlyBase] DisableLocation, location tracking disabled by server config, ignoring");
                 return true;
             }
+            int visit = currentVisit;
             if (!IsConsentGiven(ConsentFeatures.Location)) { return true; }
-            await SendRequestWithEmptyLocation();
+            await SendRequestWithEmptyLocation(visit);
             return true;
         }
 
@@ -2098,7 +2210,13 @@ namespace CountlySDK.CountlyCommon
             return requestTimestampMs < thresholdMs;
         }
 
-        internal async Task AddRequest(string networkRequest, bool isIdMerge = false)
+        /// <summary>
+        /// Adds a request to the request queue, or to the ones in memory while the consent is undecided
+        /// </summary>
+        /// <param name="networkRequest">the request</param>
+        /// <param name="isIdMerge">whether the request merges two device IDs</param>
+        /// <param name="visit">'currentVisit' from before the consent was checked: when the data of that visit is deleted meanwhile, the request is dropped. Null when the request does not depend on it</param>
+        internal async Task AddRequest(string networkRequest, bool isIdMerge = false, int? visit = null)
         {
             if (networkRequest == null) { return; }
 
@@ -2109,6 +2227,14 @@ namespace CountlySDK.CountlyCommon
             }
 
             lock (sync) {
+                if (visit != null && visit != currentVisit) {
+                    return;
+                }
+                if (ConsentIsUndecided) {
+                    HoldRequest(networkRequest, isIdMerge);
+                    return;
+                }
+
                 StoredRequest sr = new StoredRequest(networkRequest, isIdMerge);
                 if (Configuration.backendMode) {
                     if (StoredRequests.Count >= Configuration.RequestQueueMaxSize) {
@@ -2122,6 +2248,68 @@ namespace CountlySDK.CountlyCommon
                 } else {
                     UtilityHelper.CountlyLogging("[CountlyBase] AddRequest, Backend mode enabled, request storage disabled");
                 }
+            }
+        }
+
+        /// <summary>
+        /// Keeps a request in memory until the user answers, behind the events recorded before it. When more wait than the
+        /// request queue may hold, the oldest ones are dropped. Called with sync held.
+        /// </summary>
+        private void HoldRequest(string request, bool isIdMerge = false)
+        {
+            HoldEventsAsRequest();
+            heldRequests.Enqueue(new StoredRequest(request, isIdMerge));
+            while (heldRequests.Count > Math.Max(1, Configuration.RequestQueueMaxSize)) {
+                heldRequests.Dequeue();
+                droppedRequests++;
+            }
+        }
+
+        /// <summary>
+        /// Moves the held events into one held request, with the current app key and device ID. Called with sync held.
+        /// </summary>
+        private void HoldEventsAsRequest()
+        {
+            if (heldEvents.Count == 0) {
+                return;
+            }
+            string eventsJson = RequestHelper.Json(heldEvents);
+            heldEvents.Clear();
+            HoldRequest(requestHelper.BuildRequest(CurrentOwner(), new Dictionary<string, object> { { "events", eventsJson } }));
+        }
+
+        /// <summary>
+        /// Keeps a crash report in memory while the consent is undecided. Called with sync held.
+        /// </summary>
+        /// <param name="exceptionEvent">the crash report</param>
+        /// <param name="visit">'currentVisit' from before the consent was checked, see 'AddRequest'</param>
+        /// <returns>false when the crash report has to be stored, true when nothing is left to do for it</returns>
+        private bool HoldException(ExceptionEvent exceptionEvent, int visit)
+        {
+            if (visit != currentVisit) {
+                return true;
+            }
+            if (!ConsentIsUndecided) {
+                return false;
+            }
+            HoldRequest(requestHelper.BuildRequest(CurrentOwner(), new Dictionary<string, object> { { "crash", RequestHelper.Json(exceptionEvent) } }));
+            return true;
+        }
+
+        /// <summary>
+        /// Reports the held requests that were dropped since the last call. Not done where they are dropped, because a log
+        /// listener is code of the app and must not run there with sync held.
+        /// </summary>
+        private void ReportDroppedRequests()
+        {
+            int dropped;
+            lock (sync) {
+                dropped = droppedRequests;
+                droppedRequests = 0;
+            }
+            for (int i = 0; i < dropped; i++) {
+                UtilityHelper.CountlyLogging("[CountlyBase] ReportDroppedRequests, too many requests wait for the consent, the oldest one was dropped", LogLevel.WARNING);
+                ModuleHealthCheck.Track("w310");
             }
         }
 
@@ -2166,6 +2354,15 @@ namespace CountlySDK.CountlyCommon
             }
 
             Configuration = config;
+            if (TempConsentMode) {
+                // before the first call can come in, so that nothing recorded during the init counts as recorded with consent, also
+                // when it is the stored or provided settings that require it
+                moduleServerConfig = new ModuleServerConfig(requestHelper, () => ServerUrl);
+                moduleServerConfig.InitializeServerConfig(config);
+                answerDuringInit = null;
+                consentAnswered = config.givenConsent != null && IsForAllFeatures(config.givenConsent);
+                consentRequired = config.consentRequired && !consentAnswered;
+            }
 
             ServerUrl = config.serverUrl;
             AppKey = config.appKey;
@@ -2198,8 +2395,10 @@ namespace CountlySDK.CountlyCommon
             }
 
             //server config (SDK Behavior Settings): load+apply stored/provided before consent is read
-            moduleServerConfig = new ModuleServerConfig(requestHelper, () => ServerUrl);
-            moduleServerConfig.InitializeServerConfig(config);
+            if (!TempConsentMode) {
+                moduleServerConfig = new ModuleServerConfig(requestHelper, () => ServerUrl);
+                moduleServerConfig.InitializeServerConfig(config);
+            }
             sessionUpdateInterval = Configuration.sessionUpdateInterval;
 
             // created before the consent is sent, so that a slow or failed answer to that request is counted
@@ -2212,6 +2411,15 @@ namespace CountlySDK.CountlyCommon
 
             //consent related
             consentRequired = config.consentRequired;
+            if (ConsentIsUndecided) {
+                lock (sync) {
+                    QueueDataOfEarlierRun();
+                    OnConsentUndecided();
+                }
+                if (answerDuringInit != null) {
+                    await AnswerConsent(answerDuringInit.Value);
+                }
+            }
             if (config.givenConsent != null) {
                 await SetConsentInternal(config.givenConsent, ConsentChangedAction.Initialization);
             }
@@ -2360,6 +2568,7 @@ namespace CountlySDK.CountlyCommon
                 return;
             }
 
+            int visit = currentVisit;
             if (!IsConsentGiven(ConsentFeatures.Sessions)) {
                 UtilityHelper.CountlyLogging("[CountlyBase] SessionBegin, no consent for sessions, the session begins once it is given");
                 await SendStoredData();
@@ -2371,7 +2580,12 @@ namespace CountlySDK.CountlyCommon
                 return;
             }
 
-            sessionRunning = true;
+            lock (sync) {
+                if (visit != currentVisit) {
+                    return;
+                }
+                sessionRunning = true;
+            }
             lastSessionUpdateTime = DateTime.Now;
             InformSessionEvent();
 
@@ -2388,7 +2602,7 @@ namespace CountlySDK.CountlyCommon
             }
 
             string request = await requestHelper.BuildRequest(requestParams);
-            await AddRequest(request);
+            await AddRequest(request, visit: visit);
             await Upload();
             NotifyContentTrigger(ContentTrigger.Of(ContentTriggers.KeySession));
         }
@@ -2545,16 +2759,30 @@ namespace CountlySDK.CountlyCommon
                 try {
                     await QueueDataOfCurrentUser();
                     // the next save or, from the file, the next start of the app sends them whole, so the new user would get them too
-                    UserDetails.Clear();
-                    SaveUserDetails();
+                    if (ConsentIsUndecided) {
+                        await ForgetUser();
+                    } else {
+                        UserDetails.Clear();
+                        SaveUserDetails();
+                    }
 
                     Task idStored;
                     lock (sync) {
                         KeepOwnerOfRecordedData();
                         idStored = DeviceData.SetPreferredDeviceIdMethod(DeviceIdMethodInternal.developerSupplied, newDeviceId);
+                        if (TempConsentMode) {
+                            // the answer was the one of the user before, and the settings can require the consent since then
+                            consentAnswered = false;
+                            consentRequired = Configuration.consentRequired;
+                        }
+                        if (ConsentIsUndecided) {
+                            OnConsentUndecided();
+                            DeleteHeldData();
+                        }
                     }
                     await idStored;
-                    if (consentRequired) {
+                    // with 'EnableTempConsentMode' the step above has removed it, and the next user can have answered meanwhile
+                    if (consentRequired && !TempConsentMode) {
                         await RemoveAllConsentInternal();
                     }
                 } finally {
@@ -2704,7 +2932,9 @@ namespace CountlySDK.CountlyCommon
             }
 
             lock (sync) {
-                UtilityHelper.CountlyLogging("[CountlyBase] FlushQueues, removing [" + StoredRequests.Count + "] requests, [" + Events.Count + "] events and [" + Exceptions.Count + "] crash reports");
+                UtilityHelper.CountlyLogging("[CountlyBase] FlushQueues, removing [" + (StoredRequests.Count + heldRequests.Count) + "] requests, [" + (Events.Count + heldEvents.Count) + "] events and [" + Exceptions.Count + "] crash reports");
+                heldRequests.Clear();
+                heldEvents.Clear();
                 StoredRequests.Clear();
                 Events.Clear();
                 Exceptions.Clear();
@@ -2728,10 +2958,10 @@ namespace CountlySDK.CountlyCommon
 
             int count;
             lock (sync) {
-                foreach (StoredRequest storedRequest in StoredRequests) {
+                foreach (StoredRequest storedRequest in StoredRequests.Concat(heldRequests)) {
                     storedRequest.Request = WithAppKey(storedRequest.Request, AppKey);
                 }
-                count = StoredRequests.Count;
+                count = StoredRequests.Count + heldRequests.Count;
                 _ = SaveStoredRequests();
             }
             UtilityHelper.CountlyLogging("[CountlyBase] ReplaceAllAppKeysInQueueWithCurrentAppKey, set the current app key in [" + count + "] requests");
@@ -2749,18 +2979,29 @@ namespace CountlySDK.CountlyCommon
 
             int removed;
             lock (sync) {
-                Queue<StoredRequest> keptRequests = new Queue<StoredRequest>();
-                foreach (StoredRequest storedRequest in StoredRequests) {
-                    int start = FindAppKeyValue(storedRequest.Request, out int end);
-                    if (start >= 0 && UtilityHelper.DecodeDataForURL(storedRequest.Request.Substring(start, end - start)) == AppKey) {
-                        keptRequests.Enqueue(storedRequest);
-                    }
-                }
-                removed = StoredRequests.Count - keptRequests.Count;
+                Queue<StoredRequest> keptRequests = RequestsOfCurrentApp(StoredRequests);
+                Queue<StoredRequest> keptHeldRequests = RequestsOfCurrentApp(heldRequests);
+                removed = StoredRequests.Count - keptRequests.Count + heldRequests.Count - keptHeldRequests.Count;
                 StoredRequests = keptRequests;
+                heldRequests = keptHeldRequests;
                 _ = SaveStoredRequests();
             }
             UtilityHelper.CountlyLogging("[CountlyBase] RemoveDifferentAppKeysFromQueue, removed [" + removed + "] requests");
+        }
+
+        /// <summary>
+        /// Returns the requests that have the current app key, in their order
+        /// </summary>
+        private Queue<StoredRequest> RequestsOfCurrentApp(Queue<StoredRequest> requests)
+        {
+            Queue<StoredRequest> keptRequests = new Queue<StoredRequest>();
+            foreach (StoredRequest storedRequest in requests) {
+                int start = FindAppKeyValue(storedRequest.Request, out int end);
+                if (start >= 0 && UtilityHelper.DecodeDataForURL(storedRequest.Request.Substring(start, end - start)) == AppKey) {
+                    keptRequests.Enqueue(storedRequest);
+                }
+            }
+            return keptRequests;
         }
 
         /// <summary>
@@ -2864,11 +3105,13 @@ namespace CountlySDK.CountlyCommon
 
         /// <summary>
         /// Makes the recorded events and crash reports keep the current app key and device ID: what waits is moved into the
-        /// request queue, and what is being sent follows when its send fails. Called with sync held, the last time in the
-        /// same step as the app key or the device ID changes, so that nothing recorded before is left behind.
+        /// request queue, events that wait for the answer of the user into a held request, and what is being sent follows when
+        /// its send fails. Called with sync held, the last time in the same step as the app key or the device ID changes, so
+        /// that nothing recorded before is left behind.
         /// </summary>
         private void KeepOwnerOfRecordedData()
         {
+            HoldEventsAsRequest();
             RequestOwner owner = CurrentOwner();
             MoveToRequestQueue(recordedEvent => eventsInFlight == null || !eventsInFlight.Contains(recordedEvent), exception => exception != exceptionInFlight, owner);
             if (ownerInFlight == null && (eventsInFlight != null || exceptionInFlight != null)) {
@@ -2913,7 +3156,7 @@ namespace CountlySDK.CountlyCommon
             }
             lock (sync) {
                 // details that are being sent are queued too: when their send fails, they must not be sent for a new user
-                if (!Configuration.autoSendUserDetails && (UserDetails.isChanged || userDetailsInFlight) && IsConsentGiven(ConsentFeatures.Users)) {
+                if (!Configuration.autoSendUserDetails && (UserDetails.isChanged || userDetailsInFlight) && HasConsent(ConsentFeatures.Users)) {
                     // also while the SDK behavior settings turn tracking off, see 'MoveToRequestQueue'
                     StoredRequests.Enqueue(new StoredRequest(requestHelper.BuildRequest(CurrentOwner(), new Dictionary<string, object> { { "user_details", RequestHelper.Json(UserDetails) } })));
                     _ = SaveStoredRequests();
@@ -2922,7 +3165,7 @@ namespace CountlySDK.CountlyCommon
                     SaveUserDetails();
                 }
             }
-            await RecordCustomModifiers();
+            await RecordCustomModifiers(currentVisit);
         }
 
         /// <summary>
@@ -2982,7 +3225,19 @@ namespace CountlySDK.CountlyCommon
             }
         }
 
+        /// <summary>
+        /// Tells whether a feature may work now: with the consent of the user, or while the consent is undecided when the feature
+        /// only records
+        /// </summary>
         internal bool IsConsentGiven(ConsentFeatures feature)
+        {
+            return ConsentIsUndecided ? !serverFeatures.Contains(feature) : HasConsent(feature);
+        }
+
+        /// <summary>
+        /// Tells whether the user has given the consent for a feature, or none is required
+        /// </summary>
+        private bool HasConsent(ConsentFeatures feature)
         {
             //if consent is not required, all is fine
             if (!consentRequired) { return true; };
@@ -2992,10 +3247,7 @@ namespace CountlySDK.CountlyCommon
             if (givenConsent == null) { return false; }
 
             //nothing set for a feature, pressume that it's denied
-            if (!givenConsent.ContainsKey(feature)) { return false; }
-
-            //if a feature's consent is set, return it
-            return givenConsent[feature];
+            return givenConsent.TryGetValue(feature, out bool given) && given;
         }
 
         public async Task SetConsent(Dictionary<ConsentFeatures, bool> consentChanges)
@@ -3007,6 +3259,203 @@ namespace CountlySDK.CountlyCommon
 
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'SetConsent'");
             await SetConsentInternal(consentChanges, ConsentChangedAction.ConsentUpdated);
+        }
+
+        /// <summary>
+        /// Gives the consent for all features. With "EnableTempConsentMode" on the config, the answer of the user also stores
+        /// and sends what was recorded before it. Ignored while consent is not required, and in backend mode.
+        /// </summary>
+        public async Task GiveAllConsents()
+        {
+            if (CanRun("GiveAllConsents", ignoredInBackendMode: true)) {
+                await SetConsentInternal(ConsentForAllFeatures(true), ConsentChangedAction.ConsentUpdated);
+            }
+        }
+
+        /// <summary>
+        /// Removes the consent for all features. With "EnableTempConsentMode" on the config, the answer of the user also
+        /// deletes what was recorded before it. Ignored while consent is not required, and in backend mode.
+        /// </summary>
+        public async Task RemoveAllConsents()
+        {
+            if (CanRun("RemoveAllConsents", ignoredInBackendMode: true)) {
+                await SetConsentInternal(ConsentForAllFeatures(false), ConsentChangedAction.ConsentUpdated);
+            }
+        }
+
+        /// <summary>
+        /// Returns the same consent value for every feature
+        /// </summary>
+        private static Dictionary<ConsentFeatures, bool> ConsentForAllFeatures(bool given)
+        {
+            return Enum.GetValues(typeof(ConsentFeatures)).Cast<ConsentFeatures>().ToDictionary(feature => feature, feature => given);
+        }
+
+        /// <summary>
+        /// Tells whether the values give or refuse the consent for all features: every feature is named, with the same value
+        /// </summary>
+        private static bool IsForAllFeatures(Dictionary<ConsentFeatures, bool> consents)
+        {
+            return ConsentForAllFeatures(true).Keys.All(consents.ContainsKey) && consents.Values.Distinct().Count() == 1;
+        }
+
+        /// <summary>
+        /// Takes the answer of the user while the consent is undecided. In one step the consent is given or refused, what was
+        /// recorded is stored or deleted, and the consent state is queued, with a location erase after a refusal. Then the queue is
+        /// sent, and what waited for the answer starts.
+        /// </summary>
+        /// <param name="given">true when the user gives the consent, false when the user refuses it</param>
+        /// <returns>false when the consent is not undecided, so that the call is a normal consent change</returns>
+        private async Task<bool> AnswerConsent(bool given)
+        {
+            bool mergedInThisRun;
+            lock (sync) {
+                if (!ConsentIsUndecided) {
+                    return false;
+                }
+                if (moduleHealthCheck == null) {
+                    // the init still loads the stored queues and takes the answer after it
+                    answerDuringInit = given;
+                    return true;
+                }
+
+                givenConsent = ConsentForAllFeatures(given);
+                consentAnswered = true;
+                if (given) {
+                    HoldEventsAsRequest();
+                    SaveUserDetails();
+                    moduleHealthCheck.SaveState();
+                } else {
+                    DeleteHeldData();
+                }
+                mergedInThisRun = fetchSettingsAfterMerge || heldRequests.Any(request => request.IdMerge);
+                if (moduleServerConfig.GetTrackingEnabled()) {
+                    heldRequests.Enqueue(new StoredRequest(requestHelper.BuildRequest(CurrentOwner(), new Dictionary<string, object> { { "consent", requestHelper.CreateConsentUpdateRequest(givenConsent) } })));
+                    if (!given) {
+                        heldRequests.Enqueue(new StoredRequest(requestHelper.BuildRequest(CurrentOwner(), new Dictionary<string, object> { { "location", string.Empty } })));
+                    }
+                }
+                foreach (StoredRequest heldRequest in heldRequests) {
+                    StoredRequests.Enqueue(heldRequest);
+                }
+                heldRequests.Clear();
+                if (MergeRequestWaits()) {
+                    // as in 'ChangeDeviceId'
+                    requestBackoff.Stop();
+                }
+                _ = SaveStoredRequests();
+            }
+
+            UtilityHelper.CountlyLogging("[CountlyBase] AnswerConsent, the consent is " + (given ? "given, what was recorded is stored and sent" : "refused, what was recorded is deleted"));
+            if (!given) {
+                await ForgetUser();
+            }
+            await Upload();
+
+            lock (sync) {
+                // a merge request of this run that could not be sent yet goes first, as in 'ChangeDeviceId'
+                startFeaturesAfterMerge = mergedInThisRun && MergeRequestWaits() && moduleServerConfig != null && moduleServerConfig.GetNetworkingEnabled();
+                if (startFeaturesAfterMerge) {
+                    return true;
+                }
+            }
+            await StartServerFeatures();
+            return true;
+        }
+
+        /// <summary>
+        /// Starts the features that need the server after the answer of the user, those that have the consent, and sends the
+        /// settings fetch and the health check that waited for the answer
+        /// </summary>
+        private async Task StartServerFeatures()
+        {
+            if (Configuration.remoteConfigAutomaticDownloadTriggers) {
+                await RemoteConfig().DownloadKeys();
+            }
+            if (moduleServerConfig != null && moduleServerConfig.fetchWaits) {
+                await moduleServerConfig.FetchServerConfig();
+            }
+            if (moduleContent != null && !moduleContent.ZoneExited) {
+                TryAutoEnterContentZone();
+            }
+            if (moduleHealthCheck != null && (moduleServerConfig == null || moduleServerConfig.GetNetworkingEnabled())) {
+                await moduleHealthCheck.SendHealthCheck();
+            }
+        }
+
+        /// <summary>
+        /// Deletes what waits for the answer of the user and what the SDK keeps about the session, the views, the timed events and the
+        /// pending custom property modifiers. Called with sync held, after the consent is refused or the device ID has changed: a
+        /// call that finds the new 'currentVisit' must find that too.
+        /// </summary>
+        private void DeleteHeldData()
+        {
+            heldEvents.Clear();
+            heldRequests.Clear();
+            sessionRunning = false;
+            lastView = null;
+            lastViewStart = 0;
+            firstView = true;
+            TimedEvents.Clear();
+            CrashBreadcrumbs.Clear();
+            currentVisit++;
+            // after it, because a modifier is added without sync
+            UserDetails.TakeCustomModifiers();
+        }
+
+        /// <summary>
+        /// Drops what does not count any more when the consent becomes undecided: the content zone, the consent from before, and
+        /// that user details wait for an upload, because they are in the request queue already. Called with sync held.
+        /// </summary>
+        private void OnConsentUndecided()
+        {
+            moduleContent?.LeaveContentZone();
+            givenConsent = new Dictionary<ConsentFeatures, bool>();
+            userDetailsInFlight = false;
+            UserDetails.isChanged = false;
+        }
+
+        /// <summary>
+        /// Moves the events, crash reports and user details that an earlier run could not send into the request queue, because they
+        /// do not depend on the answer of the user in this run. Called with sync held.
+        /// </summary>
+        private void QueueDataOfEarlierRun()
+        {
+            KeepOwnerOfRecordedData();
+            if (Configuration.autoSendUserDetails) {
+                // the earlier run has queued them when it stored them
+                return;
+            }
+            // read from the file, because the app can have changed the ones in memory before the init
+            CountlyUserDetails storedDetails = Storage.Instance.LoadFromFile<CountlyUserDetails>(userDetailsFilename).Result;
+            if (storedDetails != null && storedDetails.isChanged) {
+                StoredRequests.Enqueue(new StoredRequest(requestHelper.BuildRequest(CurrentOwner(), new Dictionary<string, object> { { "user_details", RequestHelper.Json(storedDetails) } })));
+                _ = SaveStoredRequests();
+                storedDetails.isChanged = false;
+                _ = Storage.Instance.SaveToFile<CountlyUserDetails>(userDetailsFilename, storedDetails);
+            }
+        }
+
+        /// <summary>
+        /// With "EnableTempConsentMode", makes the consent undecided when the SDK behavior settings require it from now on, unless
+        /// the config gives or refuses it for all features. What was recorded before is sent as usual.
+        /// </summary>
+        internal async Task OnSettingsApplied()
+        {
+            if (!TempConsentMode || consentRequired || consentAnswered || !Configuration.consentRequired) {
+                return;
+            }
+            // also the user details that the app has not saved yet
+            await QueueUserDetails();
+            lock (sync) {
+                if (consentRequired) {
+                    // another user came meanwhile, who can have answered already
+                    return;
+                }
+                KeepOwnerOfRecordedData();
+                consentRequired = true;
+                OnConsentUndecided();
+            }
         }
 
         internal async Task RemoveAllConsentInternal()
@@ -3030,6 +3479,17 @@ namespace CountlySDK.CountlyCommon
 
             //if we don't need consent, no need to track it
             if (!consentRequired) { return; }
+
+            if (TempConsentMode) {
+                if (!IsForAllFeatures(consentChanges)) {
+                    UtilityHelper.CountlyLogging("[CountlyBase] SetConsentInternal, with 'EnableTempConsentMode' the consent is given and removed for all features at once only, ignoring", LogLevel.WARNING);
+                    ModuleHealthCheck.Track("w402");
+                    return;
+                }
+                if (await AnswerConsent(consentChanges.Values.First())) {
+                    return;
+                }
+            }
 
             Dictionary<ConsentFeatures, bool> valuesToUpdate = new Dictionary<ConsentFeatures, bool>();
 
@@ -3127,7 +3587,7 @@ namespace CountlySDK.CountlyCommon
                         break;
                     case ConsentFeatures.Content:
                         //content consent removed -> stop the polling timer (and invalidate any in-flight fetch)
-                        if (!isGiven && moduleContent != null) { moduleContent.ExitContentZone(); }
+                        if (!isGiven && moduleContent != null) { moduleContent.LeaveContentZone(); }
                         break;
                 }
             }
@@ -3211,6 +3671,7 @@ namespace CountlySDK.CountlyCommon
                 return false;
             }
 
+            int visit = currentVisit;
             if (!IsConsentGiven(ConsentFeatures.Views)) {
                 //if we don't have consent, do nothing
                 return false;
@@ -3225,19 +3686,25 @@ namespace CountlySDK.CountlyCommon
 
             Segmentation segm = CreateCustomViewSegmentation(segmentation);
             reportViewDuration();
-            lastView = viewName;
-            lastViewAsGiven = viewNameAsGiven;
-
-            lastViewStart = timeHelper.GetUniqueUnixTime();
+            bool isFirstView;
+            lock (sync) {
+                if (visit != currentVisit) {
+                    return false;
+                }
+                lastView = viewName;
+                lastViewAsGiven = viewNameAsGiven;
+                lastViewStart = timeHelper.GetUniqueUnixTime();
+                isFirstView = firstView;
+                firstView = false;
+            }
             segm.Add("name", viewName);
             segm.Add("visit", "1");
             segm.Add("segment", "Windows");
 
-            if (firstView) {
-                firstView = false;
+            if (isFirstView) {
                 segm.Add("start", "1");
             }
-            return await RecordEventWithTrigger(VIEW_EVENT_KEY, 1, null, null, segm, ContentTrigger.View(viewNameAsGiven, false));
+            return await RecordEventWithTrigger(VIEW_EVENT_KEY, 1, null, null, segm, ContentTrigger.View(viewNameAsGiven, false), visit);
         }
 
         /// <summary>
@@ -3271,6 +3738,7 @@ namespace CountlySDK.CountlyCommon
         /// </summary>
         private async void reportViewDuration()
         {
+            int visit = currentVisit;
             string endedView = lastView;
             string endedViewAsGiven = lastViewAsGiven;
             long endedViewStart = lastViewStart;
@@ -3302,7 +3770,7 @@ namespace CountlySDK.CountlyCommon
                 segm.Add("dur", "" + timestampSeconds);
                 segm.Add("segment", "Windows");
 
-                await RecordEventWithTrigger(VIEW_EVENT_KEY, 1, null, null, segm, ContentTrigger.View(endedViewAsGiven ?? endedView, true));
+                await RecordEventWithTrigger(VIEW_EVENT_KEY, 1, null, null, segm, ContentTrigger.View(endedViewAsGiven ?? endedView, true), visit);
             }
         }
 

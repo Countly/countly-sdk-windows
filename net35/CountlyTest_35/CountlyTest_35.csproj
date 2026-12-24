@@ -129,6 +129,9 @@
     <Compile Include="..\..\countlyCommon\TestingRelated\SessionTests.cs">
       <Link>SessionTests.cs</Link>
     </Compile>
+    <Compile Include="..\..\countlyCommon\TestingRelated\TempConsentModeTests.cs">
+      <Link>TempConsentModeTests.cs</Link>
+    </Compile>
     <Compile Include="..\..\countlyCommon\TestingRelated\TestHelper.cs">
       <Link>TestHelper.cs</Link>
     </Compile>
