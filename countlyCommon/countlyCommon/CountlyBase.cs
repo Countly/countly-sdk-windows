@@ -153,7 +153,7 @@ namespace CountlySDK.CountlyCommon
 
         internal readonly Queue<string> CrashBreadcrumbs = new Queue<string>();
 
-        // Start session timestamp
+        // When the SDK was initialized, the start of the app run time in crash reports
         protected DateTime startTime;
 
         // When the last session update was sent
@@ -165,6 +165,13 @@ namespace CountlySDK.CountlyCommon
 
         // True from a "begin session" request until its "end session" request
         private bool sessionRunning = false;
+
+        // True while the update timer runs
+        private bool updateTimerRunning;
+
+        // How many device ID or app key changes are going on. Until they are done nothing is uploaded and no session begins,
+        // so nothing of the new user or app can go out under the old device ID or app key, or the other way around
+        private int userChangesInProgress;
 
         //holds device info
         internal Device DeviceData = new Device();
@@ -246,12 +253,13 @@ namespace CountlySDK.CountlyCommon
                 return;
             }
 
-            moduleHealthCheck?.SaveState();
-
-            if (moduleServerConfig != null && !moduleServerConfig.GetSessionTrackingEnabled()) {
-                UtilityHelper.CountlyLogging("[CountlyBase] UpdateSessionInternal, session tracking disabled by server config, ignoring");
+            if (!sessionRunning || !SessionsCanBeTracked()) {
+                UtilityHelper.CountlyLogging("[CountlyBase] UpdateSessionInternal, no session to update, sending only the stored data");
+                await SendStoredData();
                 return;
             }
+
+            moduleHealthCheck?.SaveState();
 
             if (elapsedTime == null) {
                 moduleHealthCheck?.RecordUsage("sessions", "update:a");
@@ -277,6 +285,32 @@ namespace CountlySDK.CountlyCommon
             await Upload();
         }
 
+        /// <summary>
+        /// Starts the update timer, unless it runs already. It runs from the app's "SessionBegin" to its "SessionEnd",
+        /// also while no session is running: without the "sessions" consent it still sends the stored data.
+        /// </summary>
+        private void StartUpdateTimer()
+        {
+            lock (sync) {
+                if (updateTimerRunning) {
+                    return;
+                }
+                updateTimerRunning = true;
+            }
+            SessionTimerStart();
+        }
+
+        /// <summary>
+        /// Stops the update timer
+        /// </summary>
+        private void StopUpdateTimer()
+        {
+            lock (sync) {
+                updateTimerRunning = false;
+            }
+            SessionTimerStop();
+        }
+
         protected async Task EndSessionInternal()
         {
             if (Configuration.backendMode) {
@@ -285,19 +319,18 @@ namespace CountlySDK.CountlyCommon
             }
 
             moduleHealthCheck?.SaveState();
-            UtilityHelper.CountlyLogging("[CountlyBase] EndSessionInternal'");
 
-            if (moduleServerConfig != null && !moduleServerConfig.GetSessionTrackingEnabled()) {
-                UtilityHelper.CountlyLogging("[CountlyBase] EndSessionInternal, session tracking disabled by server config, ignoring");
+            if (!sessionRunning) {
+                UtilityHelper.CountlyLogging("[CountlyBase] EndSessionInternal, no session is running, ignoring session end");
                 return;
             }
+            UtilityHelper.CountlyLogging("[CountlyBase] EndSessionInternal'");
 
             sessionRunning = false;
 
             //report the duration of current view
             reportViewDuration();
 
-            SessionTimerStop();
             double elapsedTime = DateTime.Now.Subtract(lastSessionUpdateTime).TotalSeconds;
 
 
@@ -349,7 +382,7 @@ namespace CountlySDK.CountlyCommon
             int previousPending = int.MaxValue;
 
             while (true) {
-                if (deferUpload) {
+                if (deferUpload || userChangesInProgress > 0) {
                     return true;
                 }
 
@@ -1447,7 +1480,7 @@ namespace CountlySDK.CountlyCommon
         internal async Task HaltInternal(bool clearStorage = true)
         {
             lock (sync) {
-                SessionTimerStop();
+                StopUpdateTimer();
 
                 TimedEvents.Clear();
                 Events?.Clear();
@@ -1904,6 +1937,8 @@ namespace CountlySDK.CountlyCommon
             moduleServerConfig.InitializeServerConfig(config);
             sessionUpdateInterval = Configuration.sessionUpdateInterval;
 
+            startTime = DateTime.Now;
+
             //consent related
             consentRequired = config.consentRequired;
             if (config.givenConsent != null) {
@@ -1954,7 +1989,12 @@ namespace CountlySDK.CountlyCommon
 
             if (moduleServerConfig != null) {
                 await moduleServerConfig.FetchServerConfig();
+                bool consentWasRequired = consentRequired;
                 consentRequired = Configuration.consentRequired;
+                if (consentRequired && !consentWasRequired && Configuration.givenConsent != null) {
+                    //the settings require consent from now on, so the consent of the config counts, as it does at the next start
+                    await SetConsentInternal(Configuration.givenConsent, ConsentChangedAction.Initialization);
+                }
                 TryAutoEnterContentZone();
             }
 
@@ -1989,7 +2029,22 @@ namespace CountlySDK.CountlyCommon
         {
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'SessionBegin'");
             moduleHealthCheck?.RecordUsage("sessions", "begin");
+            if (SessionsCanBeTracked() && sessionRunning) {
+                UtilityHelper.CountlyLogging("[CountlyBase] SessionBegin, a session is already running, ignoring", LogLevel.WARNING);
+                ModuleHealthCheck.Track("w760", "sessions");
+                moduleHealthCheck?.SaveState();
+                return;
+            }
             await SessionBeginInternal();
+        }
+
+        /// <summary>
+        /// Whether sessions can be tracked now: the "sessions" consent is given and the SDK behavior settings allow session
+        /// tracking. A manual session call out of order is reported only then, as it would be ignored anyway otherwise.
+        /// </summary>
+        private bool SessionsCanBeTracked()
+        {
+            return IsConsentGiven(ConsentFeatures.Sessions) && (moduleServerConfig == null || moduleServerConfig.GetSessionTrackingEnabled());
         }
 
         /// <summary>
@@ -2014,10 +2069,26 @@ namespace CountlySDK.CountlyCommon
             }
 
             automaticSessionTrackingStarted = true;
+            StartUpdateTimer();
+
+            if (userChangesInProgress > 0) {
+                UtilityHelper.CountlyLogging("[CountlyBase] SessionBegin, the device ID or app key is changing, the session begins afterwards");
+                return;
+            }
+
+            if (!IsConsentGiven(ConsentFeatures.Sessions)) {
+                UtilityHelper.CountlyLogging("[CountlyBase] SessionBegin, no consent for sessions, the session begins once it is given");
+                await SendStoredData();
+                return;
+            }
+
+            if (sessionRunning) {
+                UtilityHelper.CountlyLogging("[CountlyBase] SessionBegin, a session is already running, ignoring");
+                return;
+            }
+
             sessionRunning = true;
-            startTime = DateTime.Now;
-            lastSessionUpdateTime = startTime;
-            SessionTimerStart();
+            lastSessionUpdateTime = DateTime.Now;
             InformSessionEvent();
 
             Metrics metrics = GetSessionMetrics();
@@ -2036,6 +2107,19 @@ namespace CountlySDK.CountlyCommon
             await AddRequest(request);
             await Upload();
             NotifyContentTrigger(ContentTrigger.Of(ContentTriggers.KeySession));
+        }
+
+        /// <summary>
+        /// Does what a session call does besides its session request: keeps the health check counters, saves the pending user
+        /// details and sends the stored data
+        /// </summary>
+        private async Task SendStoredData()
+        {
+            moduleHealthCheck?.SaveState();
+            if (Configuration.autoSendUserDetails) {
+                UserDetails.Save();
+            }
+            await Upload();
         }
 
         /// <summary>
@@ -2063,6 +2147,10 @@ namespace CountlySDK.CountlyCommon
                 ModuleHealthCheck.Track("w700", "sessions");
                 return;
             }
+            if (SessionsCanBeTracked() && !sessionRunning) {
+                UtilityHelper.CountlyLogging("[CountlyBase] SessionUpdate, no session is running, ignoring", LogLevel.WARNING);
+                ModuleHealthCheck.Track("w760", "sessions");
+            }
             await UpdateSessionInternal(elapsedTimeSeconds);
         }
 
@@ -2079,12 +2167,62 @@ namespace CountlySDK.CountlyCommon
                 return;
             }
 
-            if (!Configuration.backendMode) {
-                moduleHealthCheck?.RecordUsage("sessions", "end");
+            if (Configuration.backendMode) {
+                UtilityHelper.CountlyLogging("[CountlyBase] SessionEnd, Backend Mode enabled, returning");
+                return;
             }
-            await Countly.Instance.EndSessionInternal();
+
+            moduleHealthCheck?.RecordUsage("sessions", "end");
+            automaticSessionTrackingStarted = false;
+            StopUpdateTimer();
+            if (!sessionRunning) {
+                //the running view still ends here, otherwise only the next view would report its duration
+                reportViewDuration();
+                if (IsConsentGiven(ConsentFeatures.Sessions) && userChangesInProgress == 0) {
+                    UtilityHelper.CountlyLogging("[CountlyBase] SessionEnd, no session is running, ignoring", LogLevel.WARNING);
+                    ModuleHealthCheck.Track("w760", "sessions");
+                }
+                await SendStoredData();
+                return;
+            }
+            await EndSessionInternal();
         }
 
+
+        /// <summary>
+        /// Queues everything recorded so far under the current device ID and app key, before one of them changes: the end of the
+        /// running view, the events and crash reports, the pending user details and the end of the running session. An event or
+        /// a crash report that is being sent is left out.
+        /// </summary>
+        private async Task QueueDataOfCurrentUser()
+        {
+            reportViewDuration();
+            await MoveToRequestQueue(recordedEvent => eventsInFlight == null || !eventsInFlight.Contains(recordedEvent), exception => exception != exceptionInFlight, AppKey);
+            UserDetails.Save();
+            if (!Configuration.autoSendUserDetails && UserDetails.isChanged && IsConsentGiven(ConsentFeatures.Users)) {
+                UserDetails.isChanged = false;
+                SaveUserDetails();
+                await AddUserDetailsRequest(RequestHelper.Json(UserDetails));
+            }
+            await RecordCustomModifiers();
+            if (sessionRunning) {
+                moduleHealthCheck?.RecordUsage("sessions", "end:a");
+                await EndSessionInternal();
+            }
+        }
+
+        /// <summary>
+        /// After a device ID or app key change: begins a session if the app has one going on, and sends the queued requests
+        /// </summary>
+        private async Task ContinueAfterUserChange()
+        {
+            if (automaticSessionTrackingStarted) {
+                moduleHealthCheck?.RecordUsage("sessions", "begin:a");
+                await SessionBeginInternal();
+            } else {
+                await Upload();
+            }
+        }
 
         /// <summary>
         /// Change this devices Id
@@ -2125,23 +2263,17 @@ namespace CountlySDK.CountlyCommon
                 //Cancel all timed events
                 CancelAllTimedEvents();
 
-                bool sessionWasStarted = automaticSessionTrackingStarted;
-
-                if (sessionWasStarted) {
-                    //we need to end the session only if it was started previously
-                    moduleHealthCheck?.RecordUsage("sessions", "end:a");
-                    await EndSessionInternal();
+                lock (sync) { userChangesInProgress++; }
+                try {
+                    await QueueDataOfCurrentUser();
+                    await DeviceData.SetPreferredDeviceIdMethod(DeviceIdMethodInternal.developerSupplied, newDeviceId);
+                    if (consentRequired) {
+                        await RemoveAllConsentInternal();
+                    }
+                } finally {
+                    lock (sync) { userChangesInProgress--; }
                 }
-                await RecordCustomModifiers();
-                await DeviceData.SetPreferredDeviceIdMethod(DeviceIdMethodInternal.developerSupplied, newDeviceId);
-                if (consentRequired) {
-                    await RemoveAllConsentInternal();
-                }
-                if (sessionWasStarted) {
-                    //restart the session only if an automatic one was started before
-                    moduleHealthCheck?.RecordUsage("sessions", "begin:a");
-                    await SessionBeginInternal();
-                }
+                await ContinueAfterUserChange();
                 if (Configuration.remoteConfigAutomaticDownloadTriggers) {
                     await RemoteConfig().DownloadKeys();
                 }
@@ -2242,39 +2374,19 @@ namespace CountlySDK.CountlyCommon
                 return;
             }
 
-            bool sessionWasRunning = sessionRunning;
-
-            reportViewDuration();
-            // reportViewDuration forgets the view only after its upload, and the session end would end the view again
-            lastView = null;
-            lastViewStart = 0;
-
-            await MoveToRequestQueue(recordedEvent => eventsInFlight == null || !eventsInFlight.Contains(recordedEvent), exception => exception != exceptionInFlight, AppKey);
-            UserDetails.Save();
-            if (!Configuration.autoSendUserDetails && UserDetails.isChanged && IsConsentGiven(ConsentFeatures.Users)) {
-                UserDetails.isChanged = false;
-                SaveUserDetails();
-                await AddUserDetailsRequest(RequestHelper.Json(UserDetails));
-            }
-            await RecordCustomModifiers();
-            if (sessionWasRunning) {
-                moduleHealthCheck?.RecordUsage("sessions", "end:a");
-                await EndSessionInternal();
-            } else {
-                await Upload();
-            }
-
-            lock (sync) {
-                AppKey = appKey;
+            lock (sync) { userChangesInProgress++; }
+            try {
+                await QueueDataOfCurrentUser();
+                lock (sync) {
+                    AppKey = appKey;
+                }
+            } finally {
+                lock (sync) { userChangesInProgress--; }
             }
             UtilityHelper.CountlyLogging("[CountlyBase] ChangeAppKey, app key changed");
             moduleRemoteConfig?.ClearValues();
 
-            if (sessionWasRunning) {
-                moduleHealthCheck?.RecordUsage("sessions", "begin:a");
-                await SessionBeginInternal();
-            }
-
+            await ContinueAfterUserChange();
             await SendCatchUpRequests();
         }
 
@@ -2557,28 +2669,38 @@ namespace CountlySDK.CountlyCommon
 
             if (valuesToUpdate.Count > 0) {
                 //send request of the consent changes
-                if (action == ConsentChangedAction.ConsentUpdated || action == ConsentChangedAction.Initialization) {
-                    await SendConsentChanges(givenConsent);
-                    if (action == ConsentChangedAction.ConsentUpdated) {
-                        NotifyContentTrigger(ContentTrigger.Of(ContentTriggers.KeyConsent));
-                    }
+                bool sendChanges = action == ConsentChangedAction.ConsentUpdated || action == ConsentChangedAction.Initialization;
+                if (sendChanges) {
+                    await AddConsentRequest(givenConsent);
                 }
 
                 if (action == ConsentChangedAction.ConsentUpdated || action == ConsentChangedAction.DeviceIDChangedNotMerged) {
-                    await ActionsOnConsentChanges(valuesToUpdate, action);
+                    //features without consent stop before the SDK waits for the network
+                    await ActionsOnConsentChanges(valuesToUpdate.Where(change => !change.Value), action);
+                }
+
+                if (sendChanges) {
+                    await Upload();
+                }
+
+                if (action == ConsentChangedAction.ConsentUpdated) {
+                    NotifyContentTrigger(ContentTrigger.Of(ContentTriggers.KeyConsent));
+                    await ActionsOnConsentChanges(valuesToUpdate.Where(change => change.Value), action);
                 }
             }
         }
 
-        private async Task ActionsOnConsentChanges(Dictionary<ConsentFeatures, bool> updatedConsents, ConsentChangedAction action)
+        private async Task ActionsOnConsentChanges(IEnumerable<KeyValuePair<ConsentFeatures, bool>> updatedConsents, ConsentChangedAction action)
         {
             //react to consent changes locally
             foreach (KeyValuePair<ConsentFeatures, bool> entryChanges in updatedConsents) {
                 bool isGiven = entryChanges.Value;
                 ConsentFeatures feature = entryChanges.Key;
 
-                //mark changes locally
-                givenConsent[feature] = isGiven;
+                if (IsConsentGiven(feature) != isGiven) {
+                    //a later call changed the consent again while this one waited, and it runs the actions itself
+                    continue;
+                }
 
                 //do special actions
                 switch (feature) {
@@ -2603,12 +2725,8 @@ namespace CountlySDK.CountlyCommon
                                 await SessionBeginInternal();
                             }
                         } else if (!isGiven) {
-                            //session consent is being removed
-                            //we would only want to end a session if it had been started
-                            if (!startTime.Equals(DateTime.MinValue)) {
-                                //if the 'startTime' value is not the min value then that means that a session was already started before
-                                await EndSessionInternal();
-                            }
+                            //session consent is being removed, which ends the running session
+                            await EndSessionInternal();
                         }
                         break;
                     case ConsentFeatures.Users:
@@ -2632,6 +2750,16 @@ namespace CountlySDK.CountlyCommon
 
         internal async Task SendConsentChanges(Dictionary<ConsentFeatures, bool> updatedConsentChanges)
         {
+            await AddConsentRequest(updatedConsentChanges);
+            await Upload();
+        }
+
+        /// <summary>
+        /// Queues a request with the given consent values, without sending it
+        /// </summary>
+        /// <param name="updatedConsentChanges">consent of each feature</param>
+        private async Task AddConsentRequest(Dictionary<ConsentFeatures, bool> updatedConsentChanges)
+        {
             //create the required merge request
             TimeInstant timeInstant = timeHelper.GetUniqueInstant();
             string consentParam = requestHelper.CreateConsentUpdateRequest(updatedConsentChanges);
@@ -2639,9 +2767,7 @@ namespace CountlySDK.CountlyCommon
             Dictionary<string, object> requestParams =
                    new Dictionary<string, object> { { "consent", consentParam } };
             string request = await requestHelper.BuildRequest(requestParams);
-            //add the request to queue and upload it
             await AddRequest(request);
-            await Upload();
         }
 
 
@@ -2760,8 +2886,15 @@ namespace CountlySDK.CountlyCommon
         /// </summary>
         private async void reportViewDuration()
         {
-            if (lastView != null && lastViewStart <= 0) {
-                UtilityHelper.CountlyLogging("[CountlyBase] Last view start value is not normal: [" + lastViewStart + "]");
+            string endedView = lastView;
+            string endedViewAsGiven = lastViewAsGiven;
+            long endedViewStart = lastViewStart;
+            //forgotten before the upload: while it runs, the next view can start and another call can end the view again
+            lastView = null;
+            lastViewStart = 0;
+
+            if (endedView != null && endedViewStart <= 0) {
+                UtilityHelper.CountlyLogging("[CountlyBase] Last view start value is not normal: [" + endedViewStart + "]");
             }
 
             if (moduleServerConfig != null && !moduleServerConfig.GetViewTrackingEnabled()) {
@@ -2775,19 +2908,16 @@ namespace CountlySDK.CountlyCommon
             }
 
             //only record view if the view name is not null and if it has a reasonable duration
-            //if the lastViewStart is equal to 0, the duration would be set to the current timestamp
+            //if the start is equal to 0, the duration would be set to the current timestamp
             //and therefore will be ignored
-            if (lastView != null && lastViewStart > 0) {
-                long timestampSeconds = (timeHelper.GetUniqueUnixTime() - lastViewStart) / 1000;
+            if (endedView != null && endedViewStart > 0) {
+                long timestampSeconds = (timeHelper.GetUniqueUnixTime() - endedViewStart) / 1000;
                 Segmentation segm = new Segmentation();
-                segm.Add("name", lastView);
+                segm.Add("name", endedView);
                 segm.Add("dur", "" + timestampSeconds);
                 segm.Add("segment", "Windows");
 
-                await RecordEventWithTrigger(VIEW_EVENT_KEY, 1, null, null, segm, ContentTrigger.View(lastViewAsGiven ?? lastView, true));
-
-                lastView = null;
-                lastViewStart = 0;
+                await RecordEventWithTrigger(VIEW_EVENT_KEY, 1, null, null, segm, ContentTrigger.View(endedViewAsGiven ?? endedView, true));
             }
         }
 
