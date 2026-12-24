@@ -2,6 +2,7 @@
 * Mitigated an issue where sessions were sent without the "sessions" consent while consent was required. A session the app began without the consent now begins once the consent is given, unless the app ended it first.
 * Mitigated an issue where a device ID change without merge began a session that the app had already ended.
 * "SessionBegin" while a session is running is now ignored instead of sending another begin_session. It, and "SessionUpdate" or "SessionEnd" without a running session, now log a warning and are counted in the SDK health check.
+* Mitigated an issue where updates were still sent after the end of a session that had begun twice. A second "SessionBegin" caused it and, while consent was required, giving the consent again after a device ID change without merge.
 * Mitigated an issue where the app run time in a crash report was wrong when the app had not begun a session.
 * Mitigated an issue where events that could not be sent before a device ID change without merge, and user details set while no session was running, were sent with the new device ID.
 * Mitigated an issue where a running session was not ended when the SDK behavior settings had turned session tracking off.
