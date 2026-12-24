@@ -1670,12 +1670,14 @@ namespace TestProject_common
             }
         }
 
-        [Fact]
+        [Theory]
+        [InlineData(0)]
+        [InlineData(60000)]
         /// <summary>
         /// A pause belongs to the server that answered slowly: a server URL change ends it and sends the queue to the new
-        /// server.
+        /// server, also when the pause has just run out and its timer has not ended it yet.
         /// </summary>
-        public void Backoff_ChangeServerUrl_EndsThePause()
+        public void Backoff_ChangeServerUrl_EndsThePause(long pausedForMs)
         {
             using (MockHttpServer slowServer = SlowServer(10))
             using (MockHttpServer newServer = new MockHttpServer()) {
@@ -1684,6 +1686,7 @@ namespace TestProject_common
                 EnqueueNamed("r2", false);
                 Countly.Instance.Upload().Wait();
                 Assert.True(Countly.Instance.requestBackoff.IsPaused());
+                Interlocked.Add(ref backoffNowMs, pausedForMs);
 
                 Countly.Instance.ChangeServerUrl(newServer.Url).Wait();
                 WaitUpTo15Seconds(() => SentNames(newServer).Count == 1);

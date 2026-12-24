@@ -72,12 +72,15 @@ namespace CountlySDK.CountlyCommon
         }
 
         /// <summary>
-        /// Ends a pause without sending anything, when the SDK is halted
+        /// Ends a pause without sending anything
         /// </summary>
-        internal void Stop()
+        /// <returns>true when there was a pause, also one that has just run out and was not noticed yet, so that the queue still waits</returns>
+        internal bool Stop()
         {
             lock (backoffLock) {
+                bool paused = currentPause != null;
                 EndPause();
+                return paused;
             }
         }
 

@@ -579,11 +579,10 @@ namespace CountlySDK.CountlyCommon
         /// </summary>
         internal void EndBackoff()
         {
-            if (!requestBackoff.IsPaused()) {
+            if (!requestBackoff.Stop()) {
                 return;
             }
             UtilityHelper.CountlyLogging("[CountlyBase] EndBackoff, the pause of the request queue ends early");
-            requestBackoff.Stop();
             _ = Upload();
         }
 
