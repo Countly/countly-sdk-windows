@@ -1104,6 +1104,35 @@ namespace TestProject_common
         }
 
         [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        /// <summary>
+        /// A custom property is sent also when it is added after the user details were emptied, which a send does, or a device
+        /// ID change without merge when automatic sending is off.
+        /// </summary>
+        public void CustomProperty_AddedAfterTheUserDetailsWereEmptied_IsSent(bool autoSendUserDetails)
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                InitForBackoff(server, "{\"c\":{}}", autoSendUserDetails: autoSendUserDetails);
+                Countly.UserDetails.Custom.Add("plan", "free");
+                Countly.UserDetails.Save();
+                Countly.Instance.Upload().Wait();
+                Assert.Equal("{\"custom\":{\"plan\":\"free\"}}", LastRequestWith(server, "free").Params["user_details"]);
+                WaitUpTo15Seconds(() => !Countly.Instance.uploadInProgress);
+                if (!autoSendUserDetails) {
+                    Countly.Instance.ChangeDeviceId("new_user").Wait();
+                }
+
+                Countly.UserDetails.Custom.Add("plan", "gold");
+                Countly.UserDetails.Save();
+                Countly.Instance.Upload().Wait();
+                MockHttpServer.RequestInfo sent = LastRequestWith(server, "gold");
+                Assert.Equal("{\"custom\":{\"plan\":\"gold\"}}", sent.Params["user_details"]);
+                Assert.Equal(autoSendUserDetails ? TestHelper.DEVICE_ID : "new_user", sent.Params["device_id"]);
+            }
+        }
+
+        [Theory]
         [InlineData("event")]
         [InlineData("crash")]
         /// <summary>

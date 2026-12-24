@@ -237,10 +237,12 @@ namespace CountlySDK.CountlyCommon.Entities.EntityBase
 
                     if (value != null) {
                         custom = value;
-
-                        custom.CollectionChanged += SaveInternal;
                     } else {
                         custom?.Clear();
+                    }
+
+                    if (custom != null) {
+                        custom.CollectionChanged += SaveInternal;
                     }
 
                     SaveInternal();

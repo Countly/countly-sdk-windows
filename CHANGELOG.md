@@ -8,6 +8,7 @@
 * Mitigated an issue where an "&" or a "+" in a value damaged the request. With an "&" in a user detail, such as a picture URL with two parameters, all user details of that request were lost, and a "+" arrived as a space.
 * Mitigated an issue where events, crash reports and user details that waited to be sent were credited to the new user after a device ID change without merge. With "DisableAutoSendUserDetails", such a change now also empties the user details, which would be sent again for the new user.
 * Mitigated an issue where, with "DisableAutoSendUserDetails", user details saved while a request was being sent were not sent until the next change.
+* Mitigated an issue where custom user properties added with "UserDetails.Custom" after the first save were not sent until another user detail changed.
 * Mitigated an issue where a whole number above 2147483647 in SDK behavior settings made the init fail, at every later start too. Such a value is now ignored.
 * Mitigated an issue where, after a device ID change with merge, events and the SDK behavior settings fetch could reach the server before the merge request.
 
