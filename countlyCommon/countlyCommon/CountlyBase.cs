@@ -2784,10 +2784,13 @@ namespace CountlySDK.CountlyCommon
                 segm.Add("dur", "" + timestampSeconds);
                 segm.Add("segment", "Windows");
 
-                await RecordEventWithTrigger(VIEW_EVENT_KEY, 1, null, null, segm, ContentTrigger.View(lastViewAsGiven ?? lastView, true));
+                ContentTrigger viewEnd = ContentTrigger.View(lastViewAsGiven ?? lastView, true);
 
+                // forgotten before the event is sent: the next view starts meanwhile, and its start must stay
                 lastView = null;
                 lastViewStart = 0;
+
+                await RecordEventWithTrigger(VIEW_EVENT_KEY, 1, null, null, segm, viewEnd);
             }
         }
 
