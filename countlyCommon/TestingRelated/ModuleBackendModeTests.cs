@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
 using CountlySDK;
@@ -799,6 +800,99 @@ namespace TestProject_common
 
             Countly.Instance.BackendMode().StopView(TestHelper.v[0], TestHelper.v[5], -56, appKey: TestHelper.v[6]);
             Assert.Equal(2, Countly.Instance.StoredRequests.Count);
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        /// <summary>
+        /// Session calls without a device ID are ignored, as the other calls are
+        /// </summary>
+        public void SessionCalls_WithoutDeviceId_AreIgnored(string deviceId)
+        {
+            InitBackendMode();
+
+            Countly.Instance.BackendMode().BeginSession(deviceId);
+            Countly.Instance.BackendMode().UpdateSession(deviceId, 10);
+            Countly.Instance.BackendMode().EndSession(deviceId, 10);
+
+            Assert.Empty(Countly.Instance.StoredRequests);
+        }
+
+        [Fact]
+        /// <summary>
+        /// Null values in the location and in the parameters of a direct request are left out, and the others are sent
+        /// </summary>
+        public void NullParameters_AreLeftOut()
+        {
+            InitBackendMode();
+
+            Countly.Instance.BackendMode().BeginSession(TestHelper.v[0], TestHelper.v[1], TestHelper.DictS("_os", "Windows"), TestHelper.DictS("city", "Izmir", "country_code", null));
+            TestHelper.ValidateRequestInQueue(TestHelper.v[0], TestHelper.v[1], TestHelper.Dict("begin_session", 1, "metrics", "{\"_os\":\"Windows\"}", "city", "Izmir"));
+
+            Countly.Instance.BackendMode().RecordDirectRequest(TestHelper.v[0], TestHelper.DictS("test", "true", "empty", null), TestHelper.v[1]);
+            TestHelper.ValidateRequestInQueue(TestHelper.v[0], TestHelper.v[1], TestHelper.Dict("test", "true", "dr", 1), 1, 2);
+        }
+
+        [Fact]
+        /// <summary>
+        /// A text that starts like a JSON object and is none is sent as it is
+        /// </summary>
+        public void RecordUserProperties_TextThatLooksLikeJson_IsSentAsText()
+        {
+            InitBackendMode();
+
+            Countly.Instance.BackendMode().RecordUserProperties(TestHelper.v[0], TestHelper.Dict("note", "{draft", "logins", "{\"$inc\":1}"), TestHelper.v[1]);
+
+            TestHelper.ValidateRequestInQueue(TestHelper.v[0], TestHelper.v[1], TestHelper.Dict("user_details", "{\"custom\":{\"note\":\"{draft\",\"logins\":{\"$inc\":1}}}"));
+        }
+
+        [Fact]
+        /// <summary>
+        /// Invalid values are left out without changing the dictionary of the app, so a read-only one works too
+        /// </summary>
+        public void InvalidValues_AreLeftOut_WithoutChangingTheGivenDictionary()
+        {
+            InitBackendMode();
+            IDictionary<string, object> given = new ReadOnlyDictionary<string, object>(TestHelper.Dict("valid", 1, "invalid", null));
+
+            Countly.Instance.BackendMode().RecordUserProperties(TestHelper.v[0], given, TestHelper.v[1]);
+            TestHelper.ValidateRequestInQueue(TestHelper.v[0], TestHelper.v[1], TestHelper.Dict("user_details", "{\"custom\":{\"valid\":1}}"));
+
+            Countly.Instance.BackendMode().RecordException(TestHelper.v[0], "Crashed", "Trace", customInfo: given, appKey: TestHelper.v[1]);
+            TestHelper.ValidateRequestInQueue(TestHelper.v[0], TestHelper.v[1], TestHelper.Dict("crash", "{\"_name\":\"Crashed\",\"_nonfatal\":true,\"_error\":\"Trace\",\"_custom\":{\"valid\":1}}"), 1, 2);
+
+            Assert.Equal(2, given.Count);
+        }
+
+        [Fact]
+        /// <summary>
+        /// A timestamp that no date can hold, such as one in microseconds, is replaced with the current time
+        /// </summary>
+        public void Timestamp_TooLarge_IsReplacedWithTheCurrentTime()
+        {
+            InitBackendMode();
+            long now = Countly.Instance.timeHelper.ToUnixTime(DateTime.UtcNow);
+
+            Countly.Instance.BackendMode().EndSession(TestHelper.v[0], 10, timestamp: 253402300799999);
+            Countly.Instance.BackendMode().EndSession(TestHelper.v[0], 10, timestamp: 253402300800000);
+            Countly.Instance.BackendMode().EndSession(TestHelper.v[0], 10, timestamp: long.MaxValue);
+
+            long[] sent = Countly.Instance.StoredRequests.Select(request => long.Parse(TestHelper.GetParams(request.Request)["timestamp"])).ToArray();
+            Assert.Equal(3, sent.Length);
+            Assert.Equal(253402300799999, sent[0]);
+            Assert.InRange(sent[1], now, now + 60000);
+            Assert.InRange(sent[2], now, now + 60000);
+        }
+
+        /// <summary>
+        /// Starts the SDK in backend mode
+        /// </summary>
+        private static void InitBackendMode()
+        {
+            CountlyConfig cc = TestHelper.GetConfig();
+            cc.EnableBackendMode();
+            Countly.Instance.Init(cc).Wait();
         }
 
         [Fact]

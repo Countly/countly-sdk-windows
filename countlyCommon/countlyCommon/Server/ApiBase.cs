@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -84,17 +83,11 @@ namespace CountlySDK.CountlyCommon.Server
 
         public async Task<RequestResult> SendStoredRequest(string serverUrl, StoredRequest request, int rr)
         {
-            Debug.Assert(serverUrl != null);
-            Debug.Assert(request != null);
-
             return await Call(serverUrl, string.Format("{0}&rr={1}", request.Request, rr));
         }
 
         internal async Task<RequestResult> SendDirectRequest(string serverUrl, string requestPayload, string endpoint = "/o/sdk")
         {
-            Debug.Assert(serverUrl != null);
-            Debug.Assert(requestPayload != null);
-
             return await Call(serverUrl, string.Format("{0}", requestPayload), endpoint: endpoint);
         }
 
@@ -224,7 +217,6 @@ namespace CountlySDK.CountlyCommon.Server
         /// <returns></returns>
         protected async Task<RequestResult> CallJob(string address, string requestData, string endpoint, Stream imageData = null)
         {
-            Debug.Assert(address != null);
             TaskCompletionSource<RequestResult> tcs = new TaskCompletionSource<RequestResult>();
             if (requestData.StartsWith("/i?")) { // for migrating old requests
                 requestData = requestData.Replace("/i?", "");

@@ -230,7 +230,7 @@ namespace CountlySDK.Helpers
         /// <returns>the key, cut to the limit</returns>
         internal static string TrimKey(string k, int maxKeyLength, string area = null, string code = "w201")
         {
-            if (k.Length > maxKeyLength) {
+            if (k != null && k.Length > maxKeyLength) {
                 UtilityHelper.CountlyLogging("[UtilityHelper] TrimKey : Max allowed key length is " + maxKeyLength + ". " + k + " will be truncated.", code == null ? LogLevel.DEBUG : LogLevel.WARNING);
                 if (code != null) {
                     ModuleHealthCheck.Track(code, area);

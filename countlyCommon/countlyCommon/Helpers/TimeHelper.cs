@@ -30,6 +30,9 @@ namespace CountlySDK.Helpers
 
         internal class TimeInstant
         {
+            // the last millisecond a DateTime can hold, the end of the year 9999
+            internal const long MaxTimestamp = 253402300799999L;
+
             public int Dow { get; private set; }
             public int Hour { get; private set; }
             public string Timezone { get; private set; }

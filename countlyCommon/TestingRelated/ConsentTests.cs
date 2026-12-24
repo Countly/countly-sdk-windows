@@ -57,6 +57,22 @@ namespace TestProject_common
         }
 
         [Fact]
+        /// <summary>
+        /// Consent changes that are null are ignored, and the consents given before stay
+        /// </summary>
+        public void SetConsent_Null_IsIgnored()
+        {
+            CountlyConfig cc = TestHelper.GetConfig();
+            cc.consentRequired = true;
+            cc.givenConsent = new Dictionary<ConsentFeatures, bool> { { ConsentFeatures.Events, true } };
+            Countly.Instance.Init(cc).Wait();
+
+            Countly.Instance.SetConsent(null).Wait();
+
+            Assert.True(Countly.Instance.IsConsentGiven(ConsentFeatures.Events));
+        }
+
+        [Fact]
         public void ConsentSimple()
         {
             CountlyConfig cc = TestHelper.CreateConfig();

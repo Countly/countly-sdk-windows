@@ -94,6 +94,31 @@ namespace TestProject_common
             Assert.Equal(breadcrumb, (string)crash["_logs"]);
         }
 
+        [Fact]
+        /// <summary>
+        /// An exception can come without a message. Its stack trace is still sent.
+        /// </summary>
+        public async Task RecordException_WithoutTitle_IsSentWithItsStackTrace()
+        {
+            JObject crash = await SendException(cc => { }, null, "at Program.Main()", "open", null);
+
+            Assert.Equal("at Program.Main()", (string)crash["_error"]);
+            Assert.Null(crash["_name"]);
+        }
+
+        [Fact]
+        /// <summary>
+        /// Without a title and a stack trace there is nothing to report, so the call is ignored
+        /// </summary>
+        public async Task RecordException_WithoutTitleAndStackTrace_IsIgnored()
+        {
+            await Countly.Instance.Init(TestHelper.GetConfig());
+
+            Assert.False(await Countly.RecordException(null));
+
+            Assert.Empty(Countly.Instance.Exceptions);
+        }
+
         /// <summary>
         /// Records an exception with a breadcrumb and returns the report as the server got it
         /// </summary>

@@ -22,7 +22,6 @@ THE SOFTWARE.
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.IO.IsolatedStorage;
 using System.Reflection;
@@ -87,8 +86,6 @@ namespace CountlySDK.Helpers
         public override async Task<bool> SaveToFile<T>(string filename, object objForSave)
         {
             UtilityHelper.CountlyLogging("[StorageNetStd] Calling 'SaveToFile'");
-            Debug.Assert(filename != null, "Provided filename can't be null");
-            Debug.Assert(objForSave != null, "Provided object can't be null");
 
             lock (locker) {
                 bool success = true;
@@ -125,7 +122,6 @@ namespace CountlySDK.Helpers
         public override async Task<T> LoadFromFile<T>(string filename)
         {
             UtilityHelper.CountlyLogging("[StorageNetStd] Calling 'LoadFromFile'");
-            Debug.Assert(filename != null, "Provided filename can't be null");
 
             if (!useJsonStorage) {
                 return LoadXml<T>(filename);

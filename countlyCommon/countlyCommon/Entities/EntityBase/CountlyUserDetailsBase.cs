@@ -318,6 +318,13 @@ namespace CountlySDK.CountlyCommon.Entities.EntityBase
             if (!isUserPropertiesChanged && !HasCustomModifiers()) {
                 return;
             }
+
+            if (!Countly.Instance.IsInitialized()) {
+                UtilityHelper.CountlyLogging("[CountlyUserDetailsBase] Save, SDK must be initialized before calling 'Save', keeping the user details for the first save after the init", LogLevel.WARNING);
+                ModuleHealthCheck.Track("w101");
+                return;
+            }
+
             isUserPropertiesChanged = false;
             hasUnsavedChanges = false;
             NotifyDetailsChanged();
