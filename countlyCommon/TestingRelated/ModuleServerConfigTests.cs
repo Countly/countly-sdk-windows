@@ -1269,9 +1269,9 @@ namespace TestProject_common
                 thread.Start();
             }
 
-            public override void Post(SendOrPostCallback callback, object state)
+            public override void Post(SendOrPostCallback d, object state)
             {
-                work.Add(() => callback(state));
+                work.Add(() => d(state));
             }
 
             public void Dispose()
@@ -1290,7 +1290,7 @@ namespace TestProject_common
             using (UiThread uiThread = new UiThread())
             using (ManualResetEvent answered = new ManualResetEvent(false)) {
                 InitForBackoff(server, "{\"c\":{}}");
-                UtilityHelper.LogListenerHook = (line, level) => {
+                UtilityHelper.LogListenerHook = (line, _) => {
                     if (line == "{\"result\":\"success\"}") {
                         answered.Set();
                     }
@@ -1372,6 +1372,7 @@ namespace TestProject_common
 
             public void Present(ContentPlacement portrait, ContentPlacement landscape, string url, Action onClosed)
             {
+                // the server of these tests has no content
             }
         }
 
@@ -1431,7 +1432,7 @@ namespace TestProject_common
                 Assert.Equal(paused ? new List<string> { "r1" } : new List<string>(), SentNames(server));
                 Countly.Instance.deferUpload = false;
 
-                UtilityHelper.LogListenerHook = (line, level) => {
+                UtilityHelper.LogListenerHook = (line, _) => {
                     if (line.Contains("ProcessQueue, deviceId:[second_user]")) {
                         WaitUpTo15Seconds(() => Countly.Instance.requestBackoff.IsPaused());
                     }

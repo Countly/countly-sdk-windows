@@ -2524,6 +2524,11 @@
             Ends a pause without sending anything, when the SDK is halted
             </summary>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.RequestBackoff.Dispose">
+            <summary>
+            Standard disposal entry point for the timer: ends a pause like Stop
+            </summary>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.RequestBackoff.EndPause">
             <summary>
             Ends the pause and stops its timer; called with backoffLock held

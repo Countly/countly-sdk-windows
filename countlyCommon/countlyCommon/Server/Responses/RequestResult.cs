@@ -11,12 +11,12 @@ namespace CountlySDK.CountlyCommon.Server.Responses
         /// <summary>
         /// The server URL the request was sent to
         /// </summary>
-        public string serverUrl = null;
+        public string serverUrl;
 
         /// <summary>
         /// Milliseconds from sending the request until its whole answer arrived, on the clock of the backoff
         /// </summary>
-        public long answerMs = 0;
+        public long answerMs;
 
         public bool IsSuccess()
         {

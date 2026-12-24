@@ -8,7 +8,7 @@ namespace CountlySDK.CountlyCommon
     /// The pause of the request queue after a slow server answer. It is kept in memory only, and ends by itself
     /// once its duration has passed.
     /// </summary>
-    internal class RequestBackoff
+    internal class RequestBackoff : IDisposable
     {
         private static readonly Stopwatch systemClock = Stopwatch.StartNew();
 
@@ -79,6 +79,14 @@ namespace CountlySDK.CountlyCommon
             lock (backoffLock) {
                 EndPause();
             }
+        }
+
+        /// <summary>
+        /// Standard disposal entry point for the timer: ends a pause like Stop
+        /// </summary>
+        public void Dispose()
+        {
+            Stop();
         }
 
         /// <summary>

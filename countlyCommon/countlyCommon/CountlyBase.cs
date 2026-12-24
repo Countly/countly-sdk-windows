@@ -120,13 +120,13 @@ namespace CountlySDK.CountlyCommon
         // Events and crash report of the uploads that are on their way; packing the queues into requests leaves them out
         private List<CountlyEvent> eventsInFlight = null;
         private ExceptionEvent exceptionInFlight = null;
-        private bool userDetailsInFlight = false;
+        private bool userDetailsInFlight;
         // a request without data, with the app key and the device ID of what is being sent; set when one of them changes meanwhile
-        private string ownerInFlight = null;
+        private string ownerInFlight;
         // backend mode: the app asked to send its queue, so no pause starts until the queue is empty or a request fails
-        private bool sendingToTheEnd = false;
+        private bool sendingToTheEnd;
         // the SDK behavior settings are fetched for the new device ID once its merge request is sent
-        private bool fetchSettingsAfterMerge = false;
+        private bool fetchSettingsAfterMerge;
 
         private static CountlyUserDetails userDetails;
         // User details info
