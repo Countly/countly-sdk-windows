@@ -352,6 +352,7 @@ namespace CountlySDK.CountlyCommon
             }
 
             RemoveTooOldRequests();
+            FetchSettingsAfterMerge();
 
             bool success = false;
 
@@ -442,7 +443,6 @@ namespace CountlySDK.CountlyCommon
                 RequestResult requestResult = await Api.Instance.SendStoredRequest(ServerUrl, sr, GetRemainingRequestCount());
 
                 if (requestResult != null && requestResult.IsSuccess()) {
-                    bool fetchSettings;
                     //if it's a successful or bad request, remove it from the queue
                     lock (sync) {
                         uploadInProgress = false;
@@ -459,12 +459,8 @@ namespace CountlySDK.CountlyCommon
                         }
 
                         OnRequestSent(requestResult, sr.Request);
-                        fetchSettings = fetchSettingsAfterMerge && !MergeRequestWaits();
-                        fetchSettingsAfterMerge = fetchSettingsAfterMerge && !fetchSettings;
                     }
-                    if (fetchSettings) {
-                        _ = moduleServerConfig?.FetchServerConfig();
-                    }
+                    FetchSettingsAfterMerge();
                     return true;
                 } else {
                     ReportFailedQueuedRequest(requestResult);
@@ -500,6 +496,21 @@ namespace CountlySDK.CountlyCommon
         private bool MergeRequestWaits()
         {
             return StoredRequests.Any(request => request.IdMerge);
+        }
+
+        /// <summary>
+        /// Fetches the SDK behavior settings that a device ID change with merge has put off, once its merge request has left
+        /// the queue: sent, or removed without being sent
+        /// </summary>
+        private void FetchSettingsAfterMerge()
+        {
+            lock (sync) {
+                if (!fetchSettingsAfterMerge || MergeRequestWaits()) {
+                    return;
+                }
+                fetchSettingsAfterMerge = false;
+            }
+            _ = moduleServerConfig?.FetchServerConfig();
         }
 
         /// <summary>
@@ -2417,8 +2428,8 @@ namespace CountlySDK.CountlyCommon
             }
 
             lock (sync) {
-                // a merge request that could not be sent yet goes first, see 'MergeRequestWaits'
-                fetchSettingsAfterMerge = MergeRequestWaits();
+                // a merge request that could not be sent yet goes first, see 'MergeRequestWaits', but with networking off only new settings let it go
+                fetchSettingsAfterMerge = MergeRequestWaits() && moduleServerConfig != null && moduleServerConfig.GetNetworkingEnabled();
                 if (fetchSettingsAfterMerge) {
                     return;
                 }

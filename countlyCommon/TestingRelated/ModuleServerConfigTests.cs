@@ -1826,6 +1826,51 @@ namespace TestProject_common
 
         [Fact]
         /// <summary>
+        /// While the SDK behavior settings turn networking off, a device ID change with merge fetches them right away: the merge
+        /// request can only be sent once new settings turn it on.
+        /// </summary>
+        public void ChangeDeviceId_WithMerge_NetworkingOff_TheSettingsAreFetched()
+        {
+            string networking = "false";
+            using (MockHttpServer server = new MockHttpServer(body => body.Contains("method=sc") ? "{\"v\":1,\"t\":1,\"c\":{\"networking\":" + networking + "}}" : null)) {
+                CountlyConfig cc = TestHelper.GetConfig();
+                cc.serverUrl = server.Url;
+                cc.DisableHealthCheck();
+                Countly.Instance.Init(cc).Wait();
+                Assert.False(Countly.Instance.moduleServerConfig.GetNetworkingEnabled());
+
+                networking = "true";
+                Countly.Instance.ChangeDeviceId("known_user", true).Wait();
+                Assert.True(Countly.Instance.moduleServerConfig.GetNetworkingEnabled());
+                Countly.Instance.Upload().Wait();
+                Assert.Equal("known_user", LastRequestWith(server, "old_device_id").Params["device_id"]);
+            }
+        }
+
+        [Fact]
+        /// <summary>The settings fetch that waits for a merge request does not wait for one the app has removed from the queue.</summary>
+        public void ChangeDeviceId_WithMerge_MergeRequestRemoved_TheSettingsAreFetched()
+        {
+            bool down = false;
+            using (MockHttpServer server = new MockHttpServer(null, _ => down ? 503 : 200)) {
+                CountlyConfig cc = TestHelper.GetConfig();
+                cc.serverUrl = server.Url;
+                cc.DisableHealthCheck();
+                Countly.Instance.Init(cc).Wait();
+                down = true;
+                Countly.Instance.ChangeDeviceId("known_user", true).Wait();
+                down = false;
+                int fetched = server.Requests.Count(r => (r.Path + r.Body).Contains("method=sc"));
+
+                Countly.Instance.FlushQueues();
+                Countly.RecordEvent("event_of_the_known_user").Wait();
+                WaitUpTo15Seconds(() => server.Requests.Count(r => (r.Path + r.Body).Contains("method=sc")) > fetched);
+                Assert.Equal(fetched + 1, server.Requests.Count(r => (r.Path + r.Body).Contains("method=sc")));
+            }
+        }
+
+        [Fact]
+        /// <summary>
         /// A device ID change with merge ends a running pause, and a slow answer starts none before the merge request is sent,
         /// because requests that do not wait for a pause would reach the server with the new ID before it.
         /// </summary>
