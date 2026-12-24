@@ -2562,9 +2562,10 @@ namespace CountlySDK.CountlyCommon
             }
 
             if (Configuration.backendMode) {
-                requestBackoff.Stop();
                 moduleBackendMode?.OnTimer();
                 lock (sync) { sendingToTheEnd = StoredRequests.Count > 0; }
+                // last, because the uploads of the pooled events can start a pause before the line above
+                requestBackoff.Stop();
             }
             await Upload();
         }

@@ -1399,12 +1399,15 @@ namespace TestProject_common
             }
         }
 
-        [Fact]
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
         /// <summary>
         /// Backend mode keeps the queue only in memory, so the call an app makes before it ends sends all of it: it ends a
-        /// running pause, and slow answers start no new one until the queue is empty.
+        /// running pause, and slow answers start no new one until the queue is empty. The call takes over the events of the
+        /// second user only after a first slow answer or during a pause, as on a busy machine.
         /// </summary>
-        public void Backoff_BackendMode_AttemptToSendStoredRequests_SendsTheWholeQueue()
+        public void Backoff_BackendMode_AttemptToSendStoredRequests_SendsTheWholeQueue(bool paused)
         {
             using (MockHttpServer server = SlowServer(10)) {
                 Countly.Instance.requestBackoff.clockMs = () => Interlocked.Read(ref backoffNowMs);
@@ -1415,18 +1418,28 @@ namespace TestProject_common
                 Countly.Instance.Init(cc).Wait();
 
                 BackendMode backendMode = Countly.Instance.BackendMode();
+                Countly.Instance.deferUpload = !paused;
                 backendMode.RecordDirectRequest("user", new Dictionary<string, string> { { "name", "r1" }, { "slow", "1" } });
-                WaitUpTo15Seconds(() => Countly.Instance.requestBackoff.IsPaused() && !Countly.Instance.uploadInProgress);
+                if (paused) {
+                    WaitUpTo15Seconds(() => Countly.Instance.requestBackoff.IsPaused() && !Countly.Instance.uploadInProgress);
+                }
                 foreach (string name in new[] { "r2", "r3", "r4" }) {
                     backendMode.RecordDirectRequest("user", new Dictionary<string, string> { { "name", name }, { "slow", "1" } });
                 }
                 backendMode.RecordEvent("user", TestHelper.APP_KEY, "pooled_event");
-                Assert.Equal(new List<string> { "r1" }, SentNames(server));
+                backendMode.RecordEvent("second_user", TestHelper.APP_KEY, "pooled_event_of_the_second_user");
+                Assert.Equal(paused ? new List<string> { "r1" } : new List<string>(), SentNames(server));
+                Countly.Instance.deferUpload = false;
 
+                UtilityHelper.LogListenerHook = (line, level) => {
+                    if (line.Contains("ProcessQueue, deviceId:[second_user]")) {
+                        WaitUpTo15Seconds(() => Countly.Instance.requestBackoff.IsPaused());
+                    }
+                };
                 Countly.Instance.AttemptToSendStoredRequests().Wait();
                 WaitUpTo15Seconds(() => Countly.Instance.StoredRequests.Count == 0 && !Countly.Instance.uploadInProgress);
                 Assert.Equal(new List<string> { "r1", "r2", "r3", "r4" }, SentNames(server));
-                Assert.Contains(server.Requests, r => r.Body.Contains("pooled_event"));
+                Assert.Contains(server.Requests, r => r.Body.Contains("pooled_event_of_the_second_user"));
                 Assert.False(Countly.Instance.requestBackoff.IsPaused());
                 Assert.Equal(1, Countly.Instance.moduleHealthCheck.Snapshot().bom);
 
