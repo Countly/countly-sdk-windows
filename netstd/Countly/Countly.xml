@@ -677,6 +677,13 @@
             </summary>
             <returns>True if success, false when an upload failed or data waits for the end of a pause after a slow answer</returns>
         </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.LeaveToRunningUpload">
+            <summary>
+            Tells whether another upload is at work. What the caller came for is then left to that one, which looks at the
+            queues once more before it ends. Called with sync held.
+            </summary>
+            <returns>true when the caller has nothing to do</returns>
+        </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.MergeRequestWaits">
             <summary>
             Tells whether a device ID change with merge is not sent yet; called with sync held. Until it is, only stored
@@ -684,6 +691,12 @@
             merge would then join two users instead of moving one.
             </summary>
             <returns>true while a merge request is in the queue</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.FetchSettingsAfterMerge">
+            <summary>
+            Fetches the SDK behavior settings that a device ID change with merge has put off, once its merge request has left
+            the queue: sent, or removed without being sent
+            </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.IsHeldBack(System.String,System.Int32)">
             <summary>
@@ -1043,8 +1056,15 @@
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.SessionUpdateIntervalMs">
             <summary>
-            The time between two session updates in milliseconds, cut to the longest one a session timer can hold, about 24 days
+            The time between two session updates in milliseconds, cut to the longest one a session timer can hold
             </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.TimerIntervalMs(System.Int32)">
+            <summary>
+            Converts the interval of a timer to milliseconds, cut to the longest one that every timer can hold, about 24 days
+            </summary>
+            <param name="seconds">length of the interval</param>
+            <returns>milliseconds</returns>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.OnInitComplete">
             <summary>
@@ -1140,7 +1160,8 @@
             Starts sending the stored requests, events and crash reports right away, without waiting for the next session
             update. Nothing is sent while the SDK behavior settings turn networking off, or during a pause after a slow
             server answer. In backend mode a pause ends and none starts until the queue is sent: the queue is only in memory,
-            so an app calls this before it ends.
+            so an app calls this before it ends and gives the requests time to go out, because while another upload is at work
+            the call returns before everything is sent.
             </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.CanRun(System.String,System.Boolean)">
@@ -1197,6 +1218,12 @@
             <summary>
             Ends the running view and moves the recorded events, crash reports and user details into the request queue, so
             that they keep the app key and the device ID they were recorded with
+            </summary>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.QueueUserDetails">
+            <summary>
+            Moves the user details and custom property modifiers that are not sent yet into the request queue, also those the
+            app has not saved yet
             </summary>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.MoveToRequestQueue(System.Func{CountlySDK.Entities.CountlyEvent,System.Boolean},System.Func{CountlySDK.Entities.ExceptionEvent,System.Boolean},CountlySDK.CountlyCommon.Helpers.RequestOwner)">

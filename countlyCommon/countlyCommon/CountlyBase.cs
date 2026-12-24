@@ -2632,7 +2632,8 @@ namespace CountlySDK.CountlyCommon
         /// Starts sending the stored requests, events and crash reports right away, without waiting for the next session
         /// update. Nothing is sent while the SDK behavior settings turn networking off, or during a pause after a slow
         /// server answer. In backend mode a pause ends and none starts until the queue is sent: the queue is only in memory,
-        /// so an app calls this before it ends.
+        /// so an app calls this before it ends and gives the requests time to go out, because while another upload is at work
+        /// the call returns before everything is sent.
         /// </summary>
         public async Task AttemptToSendStoredRequests()
         {
