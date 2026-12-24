@@ -10,7 +10,7 @@
 * Mitigated an issue where user details that were already sent could be sent again after the app started again, for the new user when the device ID had changed without merge.
 * Mitigated an issue where, with "DisableAutoSendUserDetails", user details saved while a request was being sent were not sent until the next change.
 * Mitigated an issue where custom user properties added with "UserDetails.Custom" after the first save were not sent until another user detail changed.
-* Mitigated an issue where a very large number in SDK behavior settings made the init or the start of a session fail, at every later start too. A number above 2147483647 is now ignored, and an interval longer than a timer can hold is shortened.
+* Mitigated an issue where a very large number in SDK behavior settings made the init, the start of a session or, in backend mode, the first event fail, at every later start too. A number above 2147483647 is now ignored, and an interval longer than a timer can hold is shortened.
 * Mitigated an issue where a device ID change with merge could send events and fetch the SDK behavior settings with the new device ID before the merge request.
 * Mitigated an issue where an upload could stop before everything was sent, when the app recorded new data while a slow server answered. The rest waited for the next upload.
 

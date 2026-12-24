@@ -1609,6 +1609,24 @@ namespace TestProject_common
         }
 
         [Fact]
+        /// <summary>The largest event queue size of the settings takes no memory by itself, so backend mode can record events.</summary>
+        public void BackendMode_LargestEventQueueSize_EventsAreSent()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                CountlyConfig cc = TestHelper.GetConfig();
+                cc.serverUrl = server.Url;
+                cc.EnableBackendMode();
+                cc.SetSDKBehaviorSettings("{\"c\":{\"eqs\":2147483647}}");
+                cc.DisableSDKBehaviorSettingsUpdates();
+                Countly.Instance.Init(cc).Wait();
+
+                Countly.Instance.BackendMode().RecordEvent("user", TestHelper.APP_KEY, "pooled_event");
+                Countly.Instance.AttemptToSendStoredRequests().Wait();
+                Assert.Equal("user", LastRequestWith(server, "pooled_event").Params["device_id"]);
+            }
+        }
+
+        [Fact]
         /// <summary>
         /// Intervals longer than a timer can hold are cut to the longest one it can, so the init and the session start complete.
         /// </summary>
