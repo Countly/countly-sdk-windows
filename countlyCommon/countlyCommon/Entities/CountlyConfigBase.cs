@@ -168,7 +168,7 @@ namespace CountlySDK.CountlyCommon.Entities
         /// <summary>
         /// When true, the SDK records into memory until the user gives or removes the consent for all features.
         /// </summary>
-        internal bool tempConsentModeEnabled = false;
+        internal bool tempConsentModeEnabled;
 
         /// <summary>
         /// Disabled the location tracking on the Countly server

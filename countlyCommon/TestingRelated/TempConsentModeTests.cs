@@ -700,7 +700,7 @@ namespace TestProject_common
             Init(cc => cc.givenConsent = consentGiven ? EveryFeature(true) : null);
             int visitBefore = Countly.Instance.currentVisit;
             int? visitWithTheNewId = null;
-            UtilityHelper.LogListenerHook = (line, _) => {
+            UtilityHelper.LogListenerHook = delegate {
                 // the first line that is logged with the new device ID is the one of storing it
                 if (visitWithTheNewId == null && Countly.Instance.DeviceData.GetDeviceId().Result.deviceId == NEXT_USER) {
                     visitWithTheNewId = Countly.Instance.currentVisit;
@@ -2333,6 +2333,7 @@ namespace TestProject_common
                     Countly.UserDetails.Name = tooLong;
                     Countly.UserDetails.Save();
                     break;
+                default: throw new ArgumentException(call);
             }
             Assert.True(interrupted);
         }
@@ -2528,7 +2529,7 @@ namespace TestProject_common
             bool done = false;
             Init(cc => {
                 configure?.Invoke(cc);
-                cc.SetLogListener((message, level) => {
+                cc.SetLogListener(delegate {
                     if (!done && Countly.Instance.IsInitialized()) {
                         done = true;
                         action();
@@ -2778,12 +2779,12 @@ namespace TestProject_common
 
             public override object ReadJson(JsonReader reader, Type objectType, object existingValue, JsonSerializer serializer)
             {
-                throw new NotSupportedException();
+                throw new NotSupportedException(string.Concat(reader, objectType, existingValue, serializer));
             }
 
             public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer)
             {
-                throw new NotSupportedException();
+                throw new NotSupportedException(string.Concat(writer, value, serializer));
             }
         }
 
@@ -2799,6 +2800,8 @@ namespace TestProject_common
 
             public void Present(ContentPlacement portrait, ContentPlacement landscape, string url, Action onClosed)
             {
+                Assert.NotNull(portrait ?? landscape);
+                Assert.NotEmpty(url);
                 Shown++;
                 onClosed();
             }
