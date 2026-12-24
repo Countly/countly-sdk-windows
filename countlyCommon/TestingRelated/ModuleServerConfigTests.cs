@@ -1227,6 +1227,38 @@ namespace TestProject_common
         }
 
         [Theory]
+        [InlineData("event", false)]
+        [InlineData("crash", false)]
+        [InlineData("event", true)]
+        [InlineData("crash", true)]
+        /// <summary>
+        /// An event or a crash recorded while a device ID or app key change ends the session keeps the old device ID and app
+        /// key, because the change is not done yet.
+        /// </summary>
+        public void OwnerChange_DataRecordedDuringTheSessionEnd_KeepsTheOldOwner(string kind, bool changeAppKey)
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                InitForBackoff(server, "{\"c\":{}}");
+                Countly.Instance.SessionBegin().Wait();
+                bool recorded = false;
+                UtilityHelper.LogListenerHook = (message, level) => {
+                    if (!recorded && message.Contains("EndSessionInternal'")) {
+                        recorded = true;
+                        (kind == "event" ? Countly.RecordEvent("late_data") : Countly.RecordException("late_data")).Wait();
+                    }
+                };
+
+                (changeAppKey ? Countly.Instance.ChangeAppKey("new_app") : Countly.Instance.ChangeDeviceId("new_user")).Wait();
+                Assert.True(recorded);
+                Countly.Instance.Upload().Wait();
+
+                MockHttpServer.RequestInfo sent = Assert.Single(server.Requests.Where(r => r.Body.Contains("late_data")));
+                Assert.Equal(TestHelper.DEVICE_ID, sent.Params["device_id"]);
+                Assert.Equal(TestHelper.APP_KEY, sent.Params["app_key"]);
+            }
+        }
+
+        [Theory]
         [InlineData(true, false)]
         [InlineData(false, false)]
         [InlineData(true, true)]
