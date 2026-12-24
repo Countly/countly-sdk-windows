@@ -2368,11 +2368,6 @@ namespace CountlySDK.CountlyCommon
                 //if no server side merge is needed, we just end the previous session and start a new session with the new id
 
                 await QueueRecordedData();
-                if (!Configuration.autoSendUserDetails) {
-                    // these stay after a send and are sent whole every time, so the new user would get them too
-                    UserDetails.Clear();
-                    SaveUserDetails();
-                }
 
                 //Cancel all timed events
                 CancelAllTimedEvents();
@@ -2383,6 +2378,13 @@ namespace CountlySDK.CountlyCommon
                     //we need to end the session only if it was started previously
                     moduleHealthCheck?.RecordUsage("sessions", "end:a");
                     await EndSessionInternal();
+                    // the app may have recorded more while the session end was sent
+                    await QueueUserDetails();
+                }
+                if (!Configuration.autoSendUserDetails) {
+                    // these stay after a send and are sent whole every time, so the new user would get them too
+                    UserDetails.Clear();
+                    SaveUserDetails();
                 }
 
                 Task idStored;
@@ -2524,6 +2526,8 @@ namespace CountlySDK.CountlyCommon
             } else {
                 await Upload();
             }
+            // the app may have recorded more meanwhile
+            await QueueUserDetails();
 
             lock (sync) {
                 KeepOwnerOfRecordedData();
@@ -2749,15 +2753,28 @@ namespace CountlySDK.CountlyCommon
             lock (sync) {
                 KeepOwnerOfRecordedData();
             }
+            await QueueUserDetails();
+        }
+
+        /// <summary>
+        /// Moves the user details and custom property modifiers that are not sent yet into the request queue, also those the
+        /// app has not saved yet
+        /// </summary>
+        private async Task QueueUserDetails()
+        {
             if (UserDetails.hasUnsavedChanges) {
                 UserDetails.Save();
             }
-            if (!Configuration.autoSendUserDetails && (UserDetails.isChanged || userDetailsInFlight) && IsConsentGiven(ConsentFeatures.Users)) {
+            lock (sync) {
                 // details that are being sent are queued too: when their send fails, they must not be sent for a new user
-                userDetailsInFlight = false;
-                UserDetails.isChanged = false;
-                SaveUserDetails();
-                await AddUserDetailsRequest(RequestHelper.Json(UserDetails));
+                if (!Configuration.autoSendUserDetails && (UserDetails.isChanged || userDetailsInFlight) && IsConsentGiven(ConsentFeatures.Users)) {
+                    // also while the SDK behavior settings turn tracking off, see 'MoveToRequestQueue'
+                    StoredRequests.Enqueue(new StoredRequest(requestHelper.BuildRequest(CurrentOwner(), new Dictionary<string, object> { { "user_details", RequestHelper.Json(UserDetails) } })));
+                    _ = SaveStoredRequests();
+                    userDetailsInFlight = false;
+                    UserDetails.isChanged = false;
+                    SaveUserDetails();
+                }
             }
             await RecordCustomModifiers();
         }

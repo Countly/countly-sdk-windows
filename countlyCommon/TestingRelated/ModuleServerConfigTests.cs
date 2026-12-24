@@ -1211,8 +1211,49 @@ namespace TestProject_common
         }
 
         [Theory]
+        [InlineData(true, false)]
+        [InlineData(false, false)]
+        [InlineData(true, true)]
+        [InlineData(false, true)]
+        /// <summary>
+        /// User details and custom property modifiers recorded while a device ID or app key change sends the end of the
+        /// session keep the old device ID and app key, because the change is not done yet.
+        /// </summary>
+        public void OwnerChange_UserDetailsRecordedDuringTheSessionEnd_KeepTheOldOwner(bool autoSendUserDetails, bool changeAppKey)
+        {
+            using (ManualResetEvent release = new ManualResetEvent(false))
+            using (MockHttpServer server = new MockHttpServer(body => {
+                if (body.Contains("end_session")) {
+                    release.WaitOne(10000);
+                }
+                return null;
+            })) {
+                InitForBackoff(server, "{\"c\":{}}", autoSendUserDetails: autoSendUserDetails);
+                Countly.Instance.SessionBegin().Wait();
+                var change = changeAppKey ? Countly.Instance.ChangeAppKey("new_app") : Countly.Instance.ChangeDeviceId("new_user");
+                WaitUpTo15Seconds(() => server.Requests.Any(r => r.Body.Contains("end_session")));
+
+                Countly.UserDetails.Name = "name_of_the_old_user";
+                Countly.UserDetails.Save();
+                Countly.UserDetails.IncrementBy("coins", 5);
+                release.Set();
+                change.Wait();
+                Countly.UserDetails.Save();
+                Countly.Instance.Upload().Wait();
+                WaitUpTo15Seconds(() => Countly.Instance.StoredRequests.Count == 0 && !Countly.Instance.uploadInProgress);
+
+                Func<string, MockHttpServer.RequestInfo[]> with = mark => server.Requests.Where(r => r.Body.Contains(mark)).ToArray();
+                Func<MockHttpServer.RequestInfo, bool> ofTheOldOwner = r => r.Params["device_id"] == TestHelper.DEVICE_ID && r.Params["app_key"] == TestHelper.APP_KEY;
+                Assert.Contains(with("name_of_the_old_user"), r => ofTheOldOwner(r));
+                Assert.DoesNotContain(with("name_of_the_old_user"), r => r.Params["device_id"] != TestHelper.DEVICE_ID);
+                Assert.True(ofTheOldOwner(Assert.Single(with("coins"))));
+            }
+        }
+
+        [Theory]
         [InlineData("event")]
         [InlineData("crash")]
+        [InlineData("user details")]
         /// <summary>
         /// What was recorded before the behavior settings turned tracking off is still sent after a device ID change without
         /// merge, like what waits in the request queue.
@@ -1226,8 +1267,15 @@ namespace TestProject_common
                 CountlyConfig cc = TestHelper.GetConfig();
                 cc.serverUrl = server.Url;
                 cc.DisableHealthCheck();
+                cc.autoSendUserDetails = kind != "user details";
                 Countly.Instance.Init(cc).Wait();
-                (kind == "event" ? Countly.RecordEvent("waiting_data") : Countly.RecordException("waiting_data")).Wait();
+                if (kind == "user details") {
+                    Countly.UserDetails.Name = "waiting_data";
+                    Countly.UserDetails.Save();
+                    WaitUpTo15Seconds(() => server.Requests.Any(r => r.Body.Contains("waiting_data")) && !Countly.Instance.uploadInProgress);
+                } else {
+                    (kind == "event" ? Countly.RecordEvent("waiting_data") : Countly.RecordException("waiting_data")).Wait();
+                }
 
                 tracking = "false";
                 Countly.Instance.moduleServerConfig.FetchServerConfig().Wait();
