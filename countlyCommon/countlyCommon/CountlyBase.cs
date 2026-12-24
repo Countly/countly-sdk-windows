@@ -540,6 +540,11 @@ namespace CountlySDK.CountlyCommon
                 return;
             }
 
+            if (MergeRequestWaits()) {
+                UtilityHelper.CountlyLogging("[CountlyBase] StartBackoffIfSlow, slow answer, but a device ID merge request is waiting, so sending goes on");
+                return;
+            }
+
             if (remaining > Configuration.RequestQueueMaxSize * serverConfig.GetBackoffQueuePercentage()) {
                 UtilityHelper.CountlyLogging("[CountlyBase] StartBackoffIfSlow, slow answer, but [" + remaining + "] requests are waiting, so sending goes on");
                 return;
@@ -2369,6 +2374,10 @@ namespace CountlySDK.CountlyCommon
                 lock (sync) {
                     // queued in the same step as the ID changes, so that an upload in progress sends nothing with the new ID before it
                     _ = AddRequest(request, true);
+                    if (MergeRequestWaits()) {
+                        // requests that do not wait for a pause would overtake it
+                        requestBackoff.Stop();
+                    }
 
                     //change device ID
                     idStored = DeviceData.SetPreferredDeviceIdMethod(DeviceIdMethodInternal.developerSupplied, newDeviceId);

@@ -1679,13 +1679,13 @@ namespace TestProject_common
         [InlineData(true)]
         [InlineData(false)]
         /// <summary>
-        /// After a device ID change with merge during a pause, nothing with the new ID reaches the server before the merge
-        /// request: not the settings fetch, and not the events recorded meanwhile. The settings are fetched after it.
+        /// While the merge request of a device ID change can not be sent, nothing else is sent with the new ID: not the
+        /// settings fetch, and not the events recorded meanwhile. The settings are fetched after it.
         /// </summary>
         public void ChangeDeviceId_WithMerge_TheMergeRequestGoesFirst(bool autoSendUserDetails)
         {
-            using (MockHttpServer server = SlowServer(10)) {
-                Countly.Instance.requestBackoff.clockMs = () => Interlocked.Read(ref backoffNowMs);
+            bool down = false;
+            using (MockHttpServer server = new MockHttpServer(null, _ => down ? 503 : 200)) {
                 CountlyConfig cc = TestHelper.GetConfig();
                 cc.serverUrl = server.Url;
                 cc.DisableHealthCheck();
@@ -1693,19 +1693,16 @@ namespace TestProject_common
                     cc.DisableAutoSendUserDetails();
                 }
                 Countly.Instance.Init(cc).Wait();
-                EnqueueNamed("r1", true);
-                EnqueueNamed("r2", false);
-                Countly.Instance.Upload().Wait();
-                Assert.True(Countly.Instance.requestBackoff.IsPaused());
-
+                down = true;
                 Countly.Instance.ChangeDeviceId("known_user", true).Wait();
                 Countly.RecordEvent("event_of_the_known_user").Wait();
-                Assert.DoesNotContain(server.Requests, r => (r.Path + r.Body).Contains("known_user"));
+                int failed = server.Requests.Count;
+                Assert.All(server.Requests.Where(r => r.Body.Contains("known_user")), r => Assert.Contains("old_device_id=", r.Body));
 
-                Interlocked.Add(ref backoffNowMs, 60000);
+                down = false;
                 Countly.Instance.Upload().Wait();
                 WaitUpTo15Seconds(() => server.Requests.Count(r => (r.Path + r.Body).Contains("method=sc")) == 2);
-                List<string> sent = server.Requests.Select(r => r.Path + r.Body).Where(r => r.Contains("known_user")).ToList();
+                List<string> sent = server.Requests.Skip(failed).Select(r => r.Path + r.Body).ToList();
                 Assert.Equal(3, sent.Count);
                 Assert.Contains("old_device_id=" + TestHelper.DEVICE_ID, sent[0]);
                 Assert.Single(sent.Where(r => r.Contains("event_of_the_known_user")));
@@ -1749,6 +1746,32 @@ namespace TestProject_common
                 Assert.All(sent, r => Assert.Equal("known_user", r.Params["device_id"]));
                 Assert.Equal(TestHelper.DEVICE_ID, sent[0].Params["old_device_id"]);
                 Assert.Contains("waiting_event", sent[1].Body);
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// A device ID change with merge ends a running pause, and a slow answer starts none before the merge request is sent,
+        /// because requests that do not wait for a pause would reach the server with the new ID before it.
+        /// </summary>
+        public void Backoff_ChangeDeviceIdWithMerge_EndsThePause()
+        {
+            using (MockHttpServer server = SlowServer(10)) {
+                InitForBackoff(server, "{\"c\":{}}");
+                EnqueueNamed("r1", true);
+                EnqueueNamed("r2", true);
+                Countly.Instance.Upload().Wait();
+                Assert.True(Countly.Instance.requestBackoff.IsPaused());
+
+                Countly.Instance.ChangeDeviceId("known_user", true).Wait();
+                Assert.Equal(new List<string> { "r1", "r2" }, SentNames(server));
+                Assert.Equal(3, server.Requests.Count);
+                Assert.Equal(TestHelper.DEVICE_ID, server.Requests[2].Params["old_device_id"]);
+                Assert.False(Countly.Instance.requestBackoff.IsPaused());
+
+                EnqueueNamed("r3", true);
+                Countly.Instance.Upload().Wait();
+                Assert.True(Countly.Instance.requestBackoff.IsPaused());
             }
         }
 
