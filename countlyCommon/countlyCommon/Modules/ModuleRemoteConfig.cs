@@ -116,6 +116,11 @@ namespace CountlySDK.CountlyCommon
 
         public RCData GetValue(string key)
         {
+            if (string.IsNullOrEmpty(key)) {
+                UtilityHelper.CountlyLogging("[ModuleRemoteConfig] GetValue, the key is null or empty, ignoring", LogLevel.WARNING);
+                return null;
+            }
+
             GetValues().TryGetValue(key, out RCData value);
             return value;
         }

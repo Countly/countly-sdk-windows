@@ -1313,7 +1313,7 @@
             Backend mode to handle multi application cases and
             data migrations
             </summary>
-            <returns>BackendMode interface to use backend mode features</returns>
+            <returns>BackendMode interface to use backend mode features, null before the init and when backend mode is not enabled</returns>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.RemoteConfig">
             <summary>

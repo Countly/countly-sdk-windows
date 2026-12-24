@@ -786,6 +786,43 @@ namespace TestProject_common
             return TestHelper.NonServerConfigRequests(server).Where(r => r.Params.ContainsKey("user_details")).ToList();
         }
 
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        /// <summary>
+        /// A custom property without a name is ignored, and the others are sent
+        /// </summary>
+        public void CustomProperty_WithoutName_IsIgnored(string name)
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                CountlyConfig cc = TestHelper.GetConfig();
+                cc.serverUrl = server.Url;
+                Countly.Instance.deferUpload = false;
+                Countly.Instance.Init(cc).Wait();
+
+                Countly.UserDetails.Custom.Add(name, "added");
+                Countly.UserDetails.Custom[name] = "set";
+                Countly.UserDetails.Custom.Add("plan", "trial");
+                Countly.UserDetails.Save();
+                Countly.Instance.Upload().Wait();
+
+                Assert.Equal("{\"custom\":{\"plan\":\"trial\"}}", Assert.Single(UserDetailsRequests(server)).Params["user_details"]);
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// A custom property that an earlier version stored without a name is left out, and the others are sent
+        /// </summary>
+        public void StoredCustomProperty_WithoutName_IsLeftOut()
+        {
+            CustomInfo stored = new CustomInfo();
+            stored.items.Add(new CustomInfoItem(null, "nameless"));
+            stored.items.Add(new CustomInfoItem("plan", "trial"));
+
+            Assert.Equal(new Dictionary<string, string> { { "plan", "trial" } }, stored.ToDictionary());
+        }
+
         /// <summary>
         /// Polls the condition until it holds, failing after five seconds, since user details are saved by an async void handler
         /// </summary>

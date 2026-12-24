@@ -439,5 +439,18 @@ namespace TestProject_common
             Assert.Equal(67.797, Countly.Instance.RemoteConfig().GetValue("rc_4").Value);
             server.Dispose();
         }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        /// <summary>
+        /// Asking for a value without a key returns null, as for a key that does not exist
+        /// </summary>
+        public void GetValue_WithoutKey_ReturnsNull(string key)
+        {
+            Countly.Instance.Init(TestHelper.GetConfig()).Wait();
+
+            Assert.Null(Countly.Instance.RemoteConfig().GetValue(key));
+        }
     }
 }

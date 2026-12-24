@@ -21,7 +21,6 @@ THE SOFTWARE.
 */
 
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Runtime.Serialization;
 using System.Threading.Tasks;
@@ -71,8 +70,6 @@ namespace CountlySDK.Helpers
         public override async Task<bool> SaveToFile<T>(string filename, object objForSave)
         {
             UtilityHelper.CountlyLogging("[Storage] Calling 'SaveToFile'");
-            Debug.Assert(filename != null, "Provided filename can't be null");
-            Debug.Assert(objForSave != null, "Provided object can't be null");
 
             lock (locker) {
                 bool success = true;
@@ -103,7 +100,6 @@ namespace CountlySDK.Helpers
         public override async Task<T> LoadFromFile<T>(string filename)
         {
             UtilityHelper.CountlyLogging("[Storage] Calling 'LoadFromFile'");
-            Debug.Assert(filename != null, "Provided filename can't be null");
 
             T obj = default(T);
 

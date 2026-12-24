@@ -111,6 +111,11 @@ namespace CountlySDK.CountlyCommon
         private string CreateBaseRequest(string deviceId, string appKey, string extraParams, long timestamp = 0)
         {
             TimeInstant timeInstant;
+            if (timestamp > TimeInstant.MaxTimestamp) {
+                UtilityHelper.CountlyLogging("[ModuleBackendMode] CreateBaseRequest, the timestamp " + timestamp + " is not in milliseconds, using the current time", LogLevel.WARNING);
+                timestamp = 0;
+            }
+
             if (timestamp > 0) {
                 timeInstant = TimeInstant.Get(timestamp);
             } else {
@@ -126,6 +131,10 @@ namespace CountlySDK.CountlyCommon
             string query = string.Empty;
 
             foreach (KeyValuePair<string, string> kvp in parameters) {
+                if (kvp.Value == null) {
+                    UtilityHelper.CountlyLogging("[ModuleBackendMode] CreateQueryParamsFromDictionary, the value of '" + kvp.Key + "' is null, ignoring it", LogLevel.WARNING);
+                    continue;
+                }
                 query += string.Format("&{0}={1}", kvp.Key, UtilityHelper.EncodeDataForURL(kvp.Value));
             }
 
@@ -147,7 +156,11 @@ namespace CountlySDK.CountlyCommon
                     if (v is string) {
                         string value = (string)v;
                         if (!string.IsNullOrEmpty(value) && value.ElementAt(0) == '{') {
-                            v = JObject.Parse(value);
+                            try {
+                                v = JObject.Parse(value);
+                            } catch (JsonException) {
+                                UtilityHelper.CountlyLogging("[ModuleBackendMode] RecordUserPropertiesInternal, the value of '" + item.Key + "' is no JSON object, sending it as text");
+                            }
                         }
                     }
                     customDetail.Add(item.Key, v);
@@ -176,8 +189,9 @@ namespace CountlySDK.CountlyCommon
                 crashData.Add("_error", stackTrace);
             }
             if (customInfo != null && customInfo.Count > 0) {
-                RemoveInvalidDataFromDictionary(customInfo);
-                crashData.Add("_custom", customInfo);
+                IDictionary<string, object> validInfo = new Dictionary<string, object>(customInfo);
+                RemoveInvalidDataFromDictionary(validInfo);
+                crashData.Add("_custom", validInfo);
             }
             if (metrics != null && metrics.Count > 0) {
                 foreach (KeyValuePair<string, string> kv in metrics) {
@@ -270,7 +284,7 @@ namespace CountlySDK.CountlyCommon
                 return;
             }
 
-            RecordUserPropertiesInternal(userProperties, deviceId, appKey, timestamp);
+            RecordUserPropertiesInternal(new Dictionary<string, object>(userProperties), deviceId, appKey, timestamp);
         }
 
         public void RecordException(string deviceId, string error, string stackTrace, IList<string> breadcrumbs, IDictionary<string, object> customInfo, IDictionary<string, string> metrics, bool unhandled, string appKey, long timestamp)
@@ -380,6 +394,11 @@ namespace CountlySDK.CountlyCommon
         
         public void BeginSession(string deviceId, string appKey, IDictionary<string, string> metrics, IDictionary<string, string> location, long timestamp)
         {
+            if (string.IsNullOrEmpty(deviceId)) {
+                UtilityHelper.CountlyLogging("[ModuleBackendMode] BeginSession, deviceId is empty or null, ignoring", LogLevel.WARNING);
+                return;
+            }
+
             BeginSessionInternal(deviceId, appKey, metrics, location, timestamp);
         }
 
@@ -389,11 +408,22 @@ namespace CountlySDK.CountlyCommon
                 UtilityHelper.CountlyLogging("[ModuleBackendMode] UpdateSession, duration could not be negative, returning");
                 return;
             }
+
+            if (string.IsNullOrEmpty(deviceId)) {
+                UtilityHelper.CountlyLogging("[ModuleBackendMode] UpdateSession, deviceId is empty or null, ignoring", LogLevel.WARNING);
+                return;
+            }
+
             UpdateSessionInternal(deviceId, appKey, duration, timestamp);
         }
 
         public void EndSession(string deviceId = null, int duration = -1, string appKey = null, long timestamp = 0)
         {
+            if (string.IsNullOrEmpty(deviceId)) {
+                UtilityHelper.CountlyLogging("[ModuleBackendMode] EndSession, deviceId is empty or null, ignoring", LogLevel.WARNING);
+                return;
+            }
+
             EndSessionInternal(deviceId, appKey, duration, timestamp);
         }
     }

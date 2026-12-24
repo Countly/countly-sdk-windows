@@ -23,6 +23,9 @@
 * Mitigated an issue where a very large number in SDK behavior settings made the init, the start of a session or, in backend mode, the first event fail, at every later start too. A number above 2147483647 is now ignored, and an interval longer than a timer can hold is shortened.
 * Mitigated an issue where a device ID change with merge could send events and fetch the SDK behavior settings with the new device ID before the merge request.
 * Mitigated an issue where an upload could stop before everything was sent, when the app recorded new data while a slow server answered. The rest waited for the next upload.
+* Mitigated an issue where the app crashed when user details were saved, or "BackendMode" was called, before the init. User details saved before the init are now sent after it.
+* Mitigated an issue where the app crashed when "SetConsent", "RecordException" or "RemoteConfig().GetValue" was called with a null value, or a custom user property was added without a name. An exception without a message is now sent with its stack trace.
+* Mitigated an issue where, in backend mode, the app crashed on a session without a device ID, a null value in a location or direct request, a timestamp that is not in milliseconds, or a text user property that starts with "{" and is no JSON object.
 
 ## 26.12.0
 * Added content triggers. While the content zone is entered, an event, view, session, user property, recorded exception or consent change that starts a journey or campaign with content now requests that content immediately. Turn them off with "DisableAutoContentTriggers()" on the config.

@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using CountlySDK;
+using CountlySDK.Entities;
 using Xunit;
 using static CountlySDK.CountlyCommon.CountlyBase;
 
@@ -110,6 +112,32 @@ namespace TestProject_common
 
             Assert.False(Countly.Instance.IsInitialized());
             Assert.Null(Countly.Instance.Configuration);
+        }
+
+        [Fact]
+        /// <summary>Asking for the backend mode before Init returns null without throwing.</summary>
+        public void BackendMode_BeforeInit_ReturnsNullWithoutThrowing()
+        {
+            Assert.Null(Countly.Instance.BackendMode());
+        }
+
+        [Fact]
+        /// <summary>User details saved before Init are kept without throwing, and go out with the first event after it.</summary>
+        public void UserDetailsSave_BeforeInit_IsSentAfterIt()
+        {
+            Countly.UserDetails.Name = "early_name";
+            Countly.UserDetails.Custom.Add("plan", "trial");
+            Countly.UserDetails.Save();
+
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.deferUpload = false;
+                Countly.Instance.Init(new CountlyConfig { serverUrl = server.Url, appKey = "APP_KEY", appVersion = "1.0" }).Wait();
+                Countly.RecordEvent("purchase").Wait();
+                Countly.Instance.Upload().Wait();
+
+                string details = server.Requests.Single(request => request.Params.ContainsKey("user_details")).Params["user_details"];
+                Assert.Equal("{\"name\":\"early_name\",\"custom\":{\"plan\":\"trial\"}}", details);
+            }
         }
     }
 }

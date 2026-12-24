@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -278,7 +277,6 @@ namespace CountlySDK.CountlyCommon
             }
             UtilityHelper.CountlyLogging("Session Update elapsed time: [" + elapsedTime + "]");
 
-            Debug.Assert(elapsedTime != null);
             lastSessionUpdateTime = DateTime.Now;
 
             Dictionary<string, object> requestParams =
@@ -468,7 +466,6 @@ namespace CountlySDK.CountlyCommon
 
                 if (StoredRequests.Count > 0) {
                     sr = StoredRequests.Peek();
-                    Debug.Assert(sr != null);
                 }
             }
 
@@ -1299,6 +1296,10 @@ namespace CountlySDK.CountlyCommon
             }
             if (!IsServerURLCorrect(ServerUrl)) { return false; }
             if (!IsConsentGiven(ConsentFeatures.Crashes)) { return true; }
+            if (error == null && string.IsNullOrEmpty(stackTrace)) {
+                UtilityHelper.CountlyLogging("[CountlyBase] RecordException, both the title and the stack trace are missing, ignoring", LogLevel.WARNING);
+                return false;
+            }
 
             TimeSpan run = DateTime.Now.Subtract(startTime);
 
@@ -2070,8 +2071,6 @@ namespace CountlySDK.CountlyCommon
 
         internal async Task AddRequest(string networkRequest, bool isIdMerge = false)
         {
-            Debug.Assert(networkRequest != null);
-
             if (networkRequest == null) { return; }
 
             if (moduleServerConfig != null && !moduleServerConfig.GetTrackingEnabled()) {
@@ -2956,7 +2955,6 @@ namespace CountlySDK.CountlyCommon
 
         internal bool IsConsentGiven(ConsentFeatures feature)
         {
-            Debug.Assert(givenConsent != null);
             //if consent is not required, all is fine
             if (!consentRequired) { return true; };
 
@@ -2996,7 +2994,6 @@ namespace CountlySDK.CountlyCommon
         internal async Task SetConsentInternal(Dictionary<ConsentFeatures, bool> consentChanges, ConsentChangedAction action = ConsentChangedAction.ConsentUpdated)
         {
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'SetConsentInternal'");
-            Debug.Assert(consentChanges != null);
             if (consentChanges == null) {
                 UtilityHelper.CountlyLogging("[CountlyBase] SetConsent: 'consentChanges' cannot be null");
                 return;
@@ -3279,11 +3276,11 @@ namespace CountlySDK.CountlyCommon
         /// Backend mode to handle multi application cases and
         /// data migrations
         /// </summary>
-        /// <returns>BackendMode interface to use backend mode features</returns>
+        /// <returns>BackendMode interface to use backend mode features, null before the init and when backend mode is not enabled</returns>
         public BackendMode BackendMode()
         {
-            if (!Configuration.backendMode) {
-                UtilityHelper.CountlyLogging("[CountlyBase] BackendMode, is not enabled returning null");
+            if (!(Configuration?.backendMode ?? false)) {
+                UtilityHelper.CountlyLogging("[CountlyBase] BackendMode, is not enabled or the SDK is not initialized, returning null", LogLevel.WARNING);
                 return null;
             }
 

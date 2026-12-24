@@ -24,7 +24,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.Serialization;
+using CountlySDK.Helpers;
 using Newtonsoft.Json;
+using static CountlySDK.CountlyCommon.CountlyBase;
 
 namespace CountlySDK.Entities
 {
@@ -54,6 +56,11 @@ namespace CountlySDK.Entities
         /// <param name="Value">item value</param>
         public void Add(string Name, string Value)
         {
+            if (string.IsNullOrEmpty(Name)) {
+                UtilityHelper.CountlyLogging("[CustomInfo] Add, the item name is null or empty, ignoring", LogLevel.WARNING);
+                return;
+            }
+
             if (this[Name] != null) {
                 Remove(Name);
             }
@@ -148,7 +155,10 @@ namespace CountlySDK.Entities
 
             lock (sync) {
                 foreach (CustomInfoItem item in items) {
-                    dictionary[item.Name] = item.Value;
+                    //earlier versions could store an item without a name
+                    if (item.Name != null) {
+                        dictionary[item.Name] = item.Value;
+                    }
                 }
             }
 
