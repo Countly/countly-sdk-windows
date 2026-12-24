@@ -753,7 +753,7 @@ namespace TestProject_common
                 Countly.Instance.RecordView("first").Wait();
 
                 bool started = false;
-                UtilityHelper.LogListenerHook = (message, level) => {
+                UtilityHelper.LogListenerHook = (message, _) => {
                     if (!started && message.Contains("Calling 'RecordEventInternal'")) {
                         started = true;
                         Countly.Instance.RecordView("second").Wait();

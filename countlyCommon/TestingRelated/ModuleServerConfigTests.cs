@@ -1241,7 +1241,7 @@ namespace TestProject_common
                 InitForBackoff(server, "{\"c\":{}}");
                 Countly.Instance.SessionBegin().Wait();
                 bool recorded = false;
-                UtilityHelper.LogListenerHook = (message, level) => {
+                UtilityHelper.LogListenerHook = (message, _) => {
                     if (!recorded && message.Contains("EndSessionInternal'")) {
                         recorded = true;
                         (kind == "event" ? Countly.RecordEvent("late_data") : Countly.RecordException("late_data")).Wait();
@@ -1273,7 +1273,7 @@ namespace TestProject_common
                 InitForBackoff(server, "{\"c\":{}}", autoSendUserDetails: autoSendUserDetails);
                 Countly.Instance.SessionBegin().Wait();
                 bool sessionEnds = false, recorded = false;
-                UtilityHelper.LogListenerHook = (message, level) => {
+                UtilityHelper.LogListenerHook = (message, _) => {
                     sessionEnds = sessionEnds || message.Contains("EndSessionInternal");
                     if (sessionEnds && !recorded && message.Contains("Calling 'Upload'")) {
                         recorded = true;
