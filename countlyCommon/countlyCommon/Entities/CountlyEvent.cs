@@ -72,6 +72,34 @@ namespace CountlySDK.Entities
         public long? Timestamp { get; set; }
 
         /// <summary>
+        /// ID of the event. Both events of a view have the ID of the view. Null for an event that an older version stored
+        /// </summary>
+        [DataMemberAttribute]
+        [JsonProperty("id")]
+        public string Id { get; set; }
+
+        /// <summary>
+        /// ID of the event the app recorded before, empty for the first one, null for an event of the SDK
+        /// </summary>
+        [DataMemberAttribute]
+        [JsonProperty("peid")]
+        public string PreviousEventId { get; set; }
+
+        /// <summary>
+        /// ID of the view that was the current one, empty before the first view, null for a view
+        /// </summary>
+        [DataMemberAttribute]
+        [JsonProperty("cvid")]
+        public string CurrentViewId { get; set; }
+
+        /// <summary>
+        /// ID of the view before this one, empty for the first view, null for an event that is no view
+        /// </summary>
+        [DataMemberAttribute]
+        [JsonProperty("pvid")]
+        public string PreviousViewId { get; set; }
+
+        /// <summary>
         /// Segmentation parameter
         /// </summary>        
         [DataMemberAttribute]

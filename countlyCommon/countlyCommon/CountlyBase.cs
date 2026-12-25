@@ -985,9 +985,9 @@ namespace CountlySDK.CountlyCommon
 
         /// <summary>
         /// Records an event and tells the content module about it, by the given trigger, or by its key
-        /// when none is given.
+        /// when none is given. The two events of a view come with the ID of the view and of the view before it.
         /// </summary>
-        internal async Task<bool> RecordEventWithTrigger(string Key, int Count, double? Sum, double? Duration, Segmentation Segmentation, ContentTrigger trigger)
+        internal async Task<bool> RecordEventWithTrigger(string Key, int Count, double? Sum, double? Duration, Segmentation Segmentation, ContentTrigger trigger, string viewId = null, string previousViewId = null)
         {
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'RecordEventInternal'");
             if (moduleServerConfig != null && !moduleServerConfig.GetTrackingEnabled()) {
@@ -1014,6 +1014,12 @@ namespace CountlySDK.CountlyCommon
 
             bool saveSuccess = false;
             lock (sync) {
+                if (viewId == null) {
+                    LinkEvent(cEvent);
+                } else {
+                    cEvent.Id = viewId;
+                    cEvent.PreviousViewId = previousViewId;
+                }
                 Events.Add(cEvent);
                 saveSuccess = SaveEvents();
             }
@@ -1029,6 +1035,30 @@ namespace CountlySDK.CountlyCommon
             }
 
             return saveSuccess;
+        }
+
+        /// <summary>
+        /// Gives an event its ID and links it to the current view. An event of the app is also linked to the one it recorded
+        /// before. Called with sync held.
+        /// </summary>
+        private void LinkEvent(CountlyEvent recordedEvent)
+        {
+            recordedEvent.Id = Guid.NewGuid().ToString();
+            recordedEvent.CurrentViewId = currentViewId;
+            if (!IsReservedEventKey(recordedEvent.Key)) {
+                recordedEvent.PreviousEventId = previousEventId;
+                previousEventId = recordedEvent.Id;
+            }
+        }
+
+        /// <summary>
+        /// Forgets the last event and the current view, so that what is recorded next is not linked to them. The running view
+        /// keeps its ID for its end. Called with sync held.
+        /// </summary>
+        private void ForgetEventLinks()
+        {
+            previousEventId = "";
+            currentViewId = "";
         }
 
         /// <summary>
@@ -1779,6 +1809,7 @@ namespace CountlySDK.CountlyCommon
                 lastView = null;
                 lastViewStart = 0;
                 firstView = true;
+                ForgetEventLinks();
 
                 // modules
                 moduleBackendMode = null;
@@ -2551,6 +2582,7 @@ namespace CountlySDK.CountlyCommon
                     Task idStored;
                     lock (sync) {
                         KeepOwnerOfRecordedData();
+                        ForgetEventLinks();
                         idStored = DeviceData.SetPreferredDeviceIdMethod(DeviceIdMethodInternal.developerSupplied, newDeviceId);
                     }
                     await idStored;
@@ -2681,6 +2713,7 @@ namespace CountlySDK.CountlyCommon
                 await QueueDataOfCurrentUser();
                 lock (sync) {
                     KeepOwnerOfRecordedData();
+                    ForgetEventLinks();
                     AppKey = appKey;
                 }
             } finally {
@@ -3161,6 +3194,12 @@ namespace CountlySDK.CountlyCommon
         private long lastViewStart = 0;
         // the name the app passed for the last view, which the content triggers match
         private string lastViewAsGiven;
+        // IDs that the end of the running view is sent with
+        private string lastViewId;
+        private string idBeforeLastView;
+        // IDs that what is recorded next is linked to
+        private string currentViewId = "";
+        private string previousEventId = "";
         private bool firstView = true;
         private const string NPS_EVENT_KEY = "[CLY]_nps";
         private const string VIEW_EVENT_KEY = "[CLY]_view";
@@ -3229,6 +3268,14 @@ namespace CountlySDK.CountlyCommon
             lastViewAsGiven = viewNameAsGiven;
 
             lastViewStart = timeHelper.GetUniqueUnixTime();
+            string viewId = Guid.NewGuid().ToString();
+            string previousViewId;
+            lock (sync) {
+                previousViewId = currentViewId;
+                currentViewId = viewId;
+            }
+            lastViewId = viewId;
+            idBeforeLastView = previousViewId;
             segm.Add("name", viewName);
             segm.Add("visit", "1");
             segm.Add("segment", "Windows");
@@ -3237,7 +3284,7 @@ namespace CountlySDK.CountlyCommon
                 firstView = false;
                 segm.Add("start", "1");
             }
-            return await RecordEventWithTrigger(VIEW_EVENT_KEY, 1, null, null, segm, ContentTrigger.View(viewNameAsGiven, false));
+            return await RecordEventWithTrigger(VIEW_EVENT_KEY, 1, null, null, segm, ContentTrigger.View(viewNameAsGiven, false), viewId, previousViewId);
         }
 
         /// <summary>
@@ -3274,6 +3321,8 @@ namespace CountlySDK.CountlyCommon
             string endedView = lastView;
             string endedViewAsGiven = lastViewAsGiven;
             long endedViewStart = lastViewStart;
+            string endedViewId = lastViewId;
+            string idBeforeEndedView = idBeforeLastView;
             //forgotten before the upload: while it runs, the next view can start and another call can end the view again
             lastView = null;
             lastViewStart = 0;
@@ -3302,7 +3351,7 @@ namespace CountlySDK.CountlyCommon
                 segm.Add("dur", "" + timestampSeconds);
                 segm.Add("segment", "Windows");
 
-                await RecordEventWithTrigger(VIEW_EVENT_KEY, 1, null, null, segm, ContentTrigger.View(endedViewAsGiven ?? endedView, true));
+                await RecordEventWithTrigger(VIEW_EVENT_KEY, 1, null, null, segm, ContentTrigger.View(endedViewAsGiven ?? endedView, true), endedViewId, idBeforeEndedView);
             }
         }
 

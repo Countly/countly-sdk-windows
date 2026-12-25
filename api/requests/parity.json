@@ -77,8 +77,11 @@
       "events": [
         {
           "count": 2,
+          "cvid": "<masked>",
           "dur": 5.0,
+          "id": "<masked>",
           "key": "purchase",
+          "peid": "<masked>",
           "segmentation": {
             "hashirama": "-2147483647",
             "itachi": "1.7976931348623157e+308",
