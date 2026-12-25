@@ -26,8 +26,12 @@ THE SOFTWARE.
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using CountlySDK.CountlyCommon;
+using CountlySDK.Entities;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using static CountlySDK.CountlyCommon.CountlyBase;
 
 namespace CountlySDK.Helpers
@@ -364,15 +368,54 @@ namespace CountlySDK.Helpers
                 }
 
                 k = TrimKey(k, maxKeyLength, area);
+                v = item.IsJson ? TrimTextInList(k, v, maxValueSize, area) : TrimValue(k, v, maxValueSize, area);
 
-                if (v.GetType() == typeof(string)) {
-                    v = TrimValue(k, v, maxValueSize, area);
-                }
-
-                segmentation.Add(k, v);
+                segmentation.Add(k, v, item.IsJson);
             }
 
             return segmentation;
+        }
+
+        /// <summary>
+        /// Cuts each text in a list to the limit for values
+        /// </summary>
+        /// <param name="k">key of the list</param>
+        /// <param name="json">JSON of a list, a number or a boolean, of which only a list changes</param>
+        /// <param name="maxValueSize">maximum length of a text</param>
+        /// <param name="area">health check feature area for the log code</param>
+        /// <returns>the JSON with the cut texts</returns>
+        private static string TrimTextInList(string k, string json, int maxValueSize, string area)
+        {
+            if (!json.StartsWith("[", StringComparison.Ordinal)) {
+                return json;
+            }
+
+            // date-like texts have to stay as they are
+            using (JsonTextReader reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None }) {
+                JArray list = JArray.Load(reader);
+                foreach (JToken item in list.Where(item => item.Type == JTokenType.String).ToList()) {
+                    item.Replace(TrimValue(k, (string)item, maxValueSize, area));
+                }
+                return list.ToString(Formatting.None);
+            }
+        }
+
+        /// <summary>
+        /// Copies custom user properties within the length limits for names and text values
+        /// </summary>
+        /// <param name="properties">the custom user properties</param>
+        /// <param name="maxKeyLength">maximum length of a name</param>
+        /// <param name="maxValueSize">maximum length of a text value</param>
+        /// <returns>a new object</returns>
+        internal static CustomInfo FixSegmentKeysAndValues(CustomInfo properties, int maxKeyLength, int maxValueSize)
+        {
+            CustomInfo result = new CustomInfo();
+            foreach (CustomInfoItem item in properties.CopyItems()) {
+                string name = TrimKey(item.Name, maxKeyLength);
+                result.Add(name, item.IsJson ? item.Value : TrimValue(name, item.Value, maxValueSize), item.IsJson);
+            }
+
+            return result;
         }
 
         /// <summary>

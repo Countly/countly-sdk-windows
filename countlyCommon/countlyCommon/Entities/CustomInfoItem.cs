@@ -45,6 +45,12 @@ namespace CountlySDK.Entities
         public string Value { get; set; }
 
         /// <summary>
+        /// Whether the value is JSON, for a number or a boolean, and not text
+        /// </summary>
+        [DataMemberAttribute]
+        internal bool IsJson { get; set; }
+
+        /// <summary>
         /// Creates object with provided values
         /// </summary>
         /// <param name="Name">Property name</param>

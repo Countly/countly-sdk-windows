@@ -3,8 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using CountlySDK;
+using CountlySDK.CountlyCommon.Helpers;
 using CountlySDK.Entities;
+using CountlySDK.CountlyCommon.Helpers;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Xunit;
 using static CountlySDK.CountlyCommon.CountlyBase;
 
@@ -47,6 +50,114 @@ namespace TestProject_common
                 Assert.Null(countlyEvent.Segmentation);
             }
 
+        }
+
+        /// <summary>
+        /// The events that wait, by key, and views by name with " end" for their second event. Each must have an ID.
+        /// </summary>
+        private static Dictionary<string, CountlyEvent> RecordedEvents()
+        {
+            Dictionary<string, CountlyEvent> events = new Dictionary<string, CountlyEvent>();
+            foreach (CountlyEvent recorded in Countly.Instance.Events) {
+                Assert.False(string.IsNullOrEmpty(recorded.Id));
+                string name = recorded.Key != "[CLY]_view" ? recorded.Key : recorded.segmentation["name"] + (recorded.segmentation.ContainsKey("visit") ? "" : " end");
+                events.Add(name, recorded);
+            }
+            return events;
+        }
+
+        /// <summary>
+        /// Checks the IDs an event is linked with, null for one it must not have
+        /// </summary>
+        private static void AssertLinks(CountlyEvent recorded, string previousEvent, string currentView, string previousView)
+        {
+            Assert.Equal(previousEvent, recorded.PreviousEventId);
+            Assert.Equal(currentView, recorded.CurrentViewId);
+            Assert.Equal(previousView, recorded.PreviousViewId);
+        }
+
+        [Fact]
+        /// <summary>
+        /// Every event has an ID and the ID of the current view, an event of the app also the ID of the one before it. Both
+        /// events of a view have its ID and the ID of the view before it. A change of the device ID with merge keeps that.
+        /// </summary>
+        public async Task Events_HaveTheIdsThatLinkThem()
+        {
+            await Countly.Instance.Init(TestHelper.CreateConfig());
+            await Countly.RecordEvent("first");
+            await Countly.Instance.RecordView("Home");
+            await Countly.RecordEvent("[CLY]_star_rating");
+            await Countly.RecordEvent("second");
+            await Countly.Instance.ChangeDeviceId("merged-device", true);
+            await Countly.Instance.RecordView("Cart");
+            await Countly.RecordEvent("third");
+
+            Dictionary<string, CountlyEvent> events = RecordedEvents();
+            Assert.Equal(new[] { "first", "Home", "[CLY]_star_rating", "second", "Home end", "Cart", "third" }, events.Keys);
+            Assert.Equal(6, events.Values.Select(recorded => recorded.Id).Distinct().Count());
+            Assert.Equal(events["Home"].Id, events["Home end"].Id);
+            AssertLinks(events["first"], "", "", null);
+            AssertLinks(events["Home"], null, null, "");
+            AssertLinks(events["[CLY]_star_rating"], null, events["Home"].Id, null);
+            AssertLinks(events["second"], events["first"].Id, events["Home"].Id, null);
+            AssertLinks(events["Home end"], null, null, "");
+            AssertLinks(events["Cart"], null, null, events["Home"].Id);
+            AssertLinks(events["third"], events["second"].Id, events["Cart"].Id, null);
+
+            string sent = RequestHelper.Json(Countly.Instance.Events);
+            Assert.Contains("\"id\":\"" + events["third"].Id + "\",\"peid\":\"" + events["second"].Id + "\",\"cvid\":\"" + events["Cart"].Id + "\"", sent);
+            Assert.Contains("\"id\":\"" + events["Cart"].Id + "\",\"pvid\":\"" + events["Home"].Id + "\"", sent);
+            string stored = TestHelper.DCSSerialize(Countly.Instance.Events);
+            Assert.Equal(sent, RequestHelper.Json(TestHelper.DCSDeserialize<List<CountlyEvent>>(stored)));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        /// <summary>
+        /// What is recorded for a new user or a new app is not linked to what was recorded before.
+        /// </summary>
+        public async Task Events_OfANewUserOrApp_AreNotLinkedToTheOldOnes(bool changeAppKey)
+        {
+            await Countly.Instance.Init(TestHelper.CreateConfig());
+            await Countly.Instance.RecordView("Home");
+            await Countly.RecordEvent("before");
+
+            if (changeAppKey) {
+                await Countly.Instance.ChangeAppKey("NEW_APP_KEY");
+            } else {
+                await Countly.Instance.ChangeDeviceId("new-user", false);
+            }
+            await Countly.RecordEvent("after");
+            await Countly.Instance.RecordView("Cart");
+
+            Dictionary<string, CountlyEvent> events = RecordedEvents();
+            Assert.Equal(new[] { "after", "Cart" }, events.Keys);
+            AssertLinks(events["after"], "", "", null);
+            AssertLinks(events["Cart"], null, null, "");
+        }
+
+        [Fact]
+        /// <summary>
+        /// Events and views are sent with the local hour and weekday of their timestamp, also after a restart.
+        /// </summary>
+        public async Task Events_HaveTheLocalHourAndWeekday()
+        {
+            await Countly.Instance.Init(TestHelper.CreateConfig());
+            await Countly.RecordEvent("purchase");
+            await Countly.Instance.RecordView("Home");
+
+            string sent = RequestHelper.Json(Countly.Instance.Events);
+            JArray events = JArray.Parse(sent);
+            Assert.Equal(2, events.Count);
+            foreach (JToken recorded in events) {
+                DateTime localTime = TestHelper.LocalTime((long)recorded["timestamp"]);
+                Assert.Equal(localTime.Hour, (int?)recorded["hour"]);
+                Assert.Equal((int)localTime.DayOfWeek, (int?)recorded["dow"]);
+            }
+
+            string stored = TestHelper.DCSSerialize(Countly.Instance.Events);
+            Assert.Equal(sent, RequestHelper.Json(TestHelper.DCSDeserialize<List<CountlyEvent>>(stored)));
         }
 
         [Fact]
