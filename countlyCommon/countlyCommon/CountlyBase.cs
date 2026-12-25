@@ -3299,10 +3299,9 @@ namespace CountlySDK.CountlyCommon
                 long timestampSeconds = (timeHelper.GetUniqueUnixTime() - endedViewStart) / 1000;
                 Segmentation segm = new Segmentation();
                 segm.Add("name", endedView);
-                segm.Add("dur", "" + timestampSeconds);
                 segm.Add("segment", "Windows");
 
-                await RecordEventWithTrigger(VIEW_EVENT_KEY, 1, null, null, segm, ContentTrigger.View(endedViewAsGiven ?? endedView, true));
+                await RecordEventWithTrigger(VIEW_EVENT_KEY, 1, null, timestampSeconds, segm, ContentTrigger.View(endedViewAsGiven ?? endedView, true));
             }
         }
 

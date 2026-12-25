@@ -107,9 +107,9 @@
       "events": [
         {
           "count": 1,
+          "dur": "<masked>",
           "key": "[CLY]_view",
           "segmentation": {
-            "dur": "<masked>",
             "name": "Home",
             "segment": "Windows"
           },
@@ -163,9 +163,9 @@
       "events": [
         {
           "count": 1,
+          "dur": "<masked>",
           "key": "[CLY]_view",
           "segmentation": {
-            "dur": "<masked>",
             "name": "Settings",
             "segment": "Windows"
           },

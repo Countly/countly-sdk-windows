@@ -709,9 +709,8 @@ namespace TestProject_common
         {
             return server.Requests.Where(r => r.Params.ContainsKey("events"))
                 .SelectMany(r => JArray.Parse(r.Params["events"]))
-                .Select(e => e["segmentation"])
-                .Where(s => s?["dur"] != null)
-                .Select(s => s["name"].ToString()).ToList();
+                .Where(e => e["dur"] != null)
+                .Select(e => e["segmentation"]["name"].ToString()).ToList();
         }
 
         [Fact]
