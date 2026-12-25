@@ -339,6 +339,11 @@ namespace CountlySDK.CountlyCommon
             //report the duration of current view
             reportViewDuration();
 
+            //the server has to get what was recorded in the session while the session still runs
+            lock (sync) {
+                KeepOwnerOfRecordedData();
+            }
+
             double elapsedTime = DateTime.Now.Subtract(lastSessionUpdateTime).TotalSeconds;
 
 

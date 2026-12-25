@@ -99,6 +99,35 @@ namespace TestProject_common
 
         [Fact]
         /// <summary>
+        /// What was recorded in a session is sent before the end of the session: an event, a handled exception and the end
+        /// of the running view.
+        /// </summary>
+        public void SessionEnd_SendsWhatWasRecordedBefore()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                Countly.Instance.Init(MockServerConfig(server, false)).Wait();
+                Countly.Instance.SessionBegin().Wait();
+
+                Countly.Instance.deferUpload = true;
+                Countly.RecordEvent("purchase").Wait();
+                Countly.RecordException("handled").Wait();
+                Countly.Instance.RecordView("home").Wait();
+                Countly.Instance.SessionEnd().Wait();
+                Assert.Empty(Countly.Instance.Events);
+                Countly.Instance.deferUpload = false;
+                Countly.Instance.Upload().Wait();
+
+                List<Dictionary<string, string>> sent = server.Requests.Select(r => r.Params).ToList();
+                int end = sent.FindIndex(p => p.ContainsKey("end_session"));
+                Assert.Equal(sent.Count - 1, end);
+                Assert.Single(sent, p => p.ContainsKey("crash"));
+                List<string> keys = sent.Where(p => p.ContainsKey("events")).SelectMany(p => JArray.Parse(p["events"])).Select(e => (string)e["key"]).ToList();
+                Assert.Equal(new[] { "purchase", "[CLY]_view", "[CLY]_view" }, keys);
+            }
+        }
+
+        [Fact]
+        /// <summary>
         /// Without the sessions consent the session calls of the app and the session timer send no session request.
         /// </summary>
         public void NoSessionsConsent_SessionCallsSendNothing()
