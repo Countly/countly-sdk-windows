@@ -77,7 +77,7 @@ namespace TestProject_common
                 Countly.UserDetails.Gender = "M";
                 Countly.UserDetails.BirthYear = 1980;
                 Countly.UserDetails.Custom.Add("tier", "gold");
-                Countly.UserDetails.Custom.Add("age", "30");
+                Countly.UserDetails.Custom.Add("age", 30);
                 Countly.UserDetails.Save();
                 await QueuedUserDetails();
                 await Countly.Instance.SessionUpdate(60);

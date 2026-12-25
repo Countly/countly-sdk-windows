@@ -1549,10 +1549,10 @@ namespace CountlySDK.CountlyCommon
             UserDetails.Username = UtilityHelper.TrimValue("Username", UserDetails.Username, Configuration.MaxValueSize);
             UserDetails.Organization = UtilityHelper.TrimValue("Organization", UserDetails.Organization, Configuration.MaxValueSize);
 
-            UserDetails._custom = UtilityHelper.FixSegmentKeysAndValues(UserDetails._custom, Configuration.MaxKeyLength, Configuration.MaxValueSize);
+            UserDetails.Custom = UtilityHelper.FixSegmentKeysAndValues(UserDetails.Custom, Configuration.MaxKeyLength, Configuration.MaxValueSize);
 
             if (moduleServerConfig != null) {
-                UserDetails._custom = moduleServerConfig.FilterUserProperties(UserDetails._custom);
+                UserDetails.Custom = moduleServerConfig.FilterUserProperties(UserDetails.Custom);
             }
 
             UserDetails.isNotificationEnabled = true;

@@ -117,7 +117,7 @@
       "user_details": {
         "byear": 1980,
         "custom": {
-          "age": "30",
+          "age": 30,
           "tier": "gold"
         },
         "email": "john@example.com",

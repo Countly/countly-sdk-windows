@@ -81,6 +81,7 @@ namespace CountlyTest_461
 
             CountlyUserDetails details = new CountlyUserDetails { Name = "Tester", Email = "tester@example.com" };
             details.Custom.Add("plan", "free");
+            details.Custom.Add("age", 30);
             details.isChanged = true;
             Assert.True(storage.SaveToFile<CountlyUserDetails>("userdetails.xml", details).Result);
 
@@ -122,7 +123,7 @@ namespace CountlyTest_461
             CountlyUserDetails loadedDetails = storage.LoadFromFile<CountlyUserDetails>("userdetails.xml").Result;
             Assert.Equal("Tester", loadedDetails.Name);
             Assert.Equal("tester@example.com", loadedDetails.Email);
-            Assert.Equal("free", loadedDetails.Custom["plan"]);
+            Assert.Equal("{\"plan\":\"free\",\"age\":30}", loadedDetails.Custom.ToJson().ToString(Formatting.None));
             Assert.True(loadedDetails.isChanged);
 
             Assert.Equal("{\"c\":{}}", storage.LoadFromFile<ServerConfigEntity>("server_config.xml").Result.Json);

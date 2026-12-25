@@ -249,6 +249,9 @@ CountlySDK.Entities.CountlyConfig.deviceIdMethod field DeviceIdMethod
 CountlySDK.Entities.CountlyUserDetails class : CountlyUserDetailsBase
 CountlySDK.Entities.CountlyUserDetails.NotifyDetailsChanged() method void protected override
 CountlySDK.Entities.CustomInfo class : IComparable<CustomInfo>
+CountlySDK.Entities.CustomInfo.Add(string, bool) method void
+CountlySDK.Entities.CustomInfo.Add(string, double) method void
+CountlySDK.Entities.CustomInfo.Add(string, long) method void
 CountlySDK.Entities.CustomInfo.Add(string, string) method void
 CountlySDK.Entities.CustomInfo.Clear() method void
 CountlySDK.Entities.CustomInfo.CompareTo(CustomInfo) method int

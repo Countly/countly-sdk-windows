@@ -28,6 +28,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using CountlySDK.CountlyCommon;
+using CountlySDK.Entities;
 using static CountlySDK.CountlyCommon.CountlyBase;
 
 namespace CountlySDK.Helpers
@@ -383,6 +384,24 @@ namespace CountlySDK.Helpers
         /// <param name="maxValueSize">the value size limit</param>
         /// <param name="area">feature area of the calling method for the log codes, null for none</param>
         /// <returns>new segments within the limits</returns>
+        /// <summary>
+        /// Copies custom user properties within the length limits for names and text values
+        /// </summary>
+        /// <param name="properties">the custom user properties</param>
+        /// <param name="maxKeyLength">maximum length of a name</param>
+        /// <param name="maxValueSize">maximum length of a text value</param>
+        /// <returns>a new object</returns>
+        internal static CustomInfo FixSegmentKeysAndValues(CustomInfo properties, int maxKeyLength, int maxValueSize)
+        {
+            CustomInfo result = new CustomInfo();
+            foreach (CustomInfoItem item in properties.CopyItems()) {
+                string name = TrimKey(item.Name, maxKeyLength);
+                result.Add(name, item.IsJson ? item.Value : TrimValue(name, item.Value, maxValueSize), item.IsJson);
+            }
+
+            return result;
+        }
+
         internal static Dictionary<string, string> FixSegmentKeysAndValues(Dictionary<string, string> segments, int maxKeyLength, int maxValueSize, string area = null)
         {
             if (segments == null || segments.Count == 0) {
