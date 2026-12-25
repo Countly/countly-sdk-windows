@@ -80,12 +80,32 @@
           "dur": 5.0,
           "key": "purchase",
           "segmentation": {
-            "hashirama": "-2147483647",
-            "itachi": "1.7976931348623157e+308",
-            "kakaski": "5e-324",
+            "boolList": [
+              true,
+              false,
+              true
+            ],
+            "doubleList": [
+              1.1,
+              2.2,
+              3.3
+            ],
+            "hashirama": -2147483647,
+            "intList": [
+              1,
+              2,
+              3
+            ],
+            "itachi": 1.7976931348623157E+308,
+            "kakaski": 4.94065645841247E-324,
             "nar": "uto",
-            "sakura": "false",
-            "sasuke": "2147483647"
+            "sakura": false,
+            "sasuke": 2147483647,
+            "stringList": [
+              "value1",
+              "value2",
+              "value3"
+            ]
           },
           "sum": 9.99,
           "timestamp": "<masked>"

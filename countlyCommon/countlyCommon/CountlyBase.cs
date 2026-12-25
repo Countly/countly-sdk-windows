@@ -3259,7 +3259,7 @@ namespace CountlySDK.CountlyCommon
                     UtilityHelper.CountlyLogging("[CountlyBase] RecordView, segmentation key [" + item.Key + "] is reserved and will be ignored", LogLevel.WARNING);
                     ModuleHealthCheck.Track("w700", "views");
                 } else {
-                    custom.Add(item.Key, item.Value);
+                    custom.Add(item.Key, item.Value, item.IsJson);
                 }
             }
 

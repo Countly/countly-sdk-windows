@@ -6,6 +6,7 @@ using System.Text;
 using CountlySDK;
 using CountlySDK.CountlyCommon;
 using CountlySDK.CountlyCommon.Entities;
+using CountlySDK.CountlyCommon.Helpers;
 using CountlySDK.Entities;
 using CountlySDK.Entities.EntityBase;
 using CountlySDK.Helpers;
@@ -61,6 +62,8 @@ namespace CountlyTest_461
 
             Segmentation segmentation = new Segmentation();
             segmentation.Add("source", "test");
+            segmentation.Add("level", 3);
+            segmentation.Add("dates", new[] { "2024-05-01T10:00:00.10Z" });
             List<CountlyEvent> events = new List<CountlyEvent> {
                 new CountlyEvent("with_segmentation", 3, 4.5, 1.5, segmentation, 1700000000000),
                 new CountlyEvent("without_segmentation", 1, null, null, null, 1700000000001),
@@ -101,7 +104,7 @@ namespace CountlyTest_461
             Assert.Equal(4.5, loadedEvents[0].Sum);
             Assert.Equal(1.5, loadedEvents[0].Duration);
             Assert.Equal(1700000000000, loadedEvents[0].Timestamp);
-            Assert.Equal("test", loadedEvents[0].segmentation["source"]);
+            Assert.Equal("{\"source\":\"test\",\"level\":3,\"dates\":[\"2024-05-01T10:00:00.10Z\"]}", RequestHelper.Json(loadedEvents[0].segmentation));
             Assert.Equal("without_segmentation", loadedEvents[1].Key);
             Assert.Null(loadedEvents[1].Segmentation);
 
@@ -164,8 +167,8 @@ namespace CountlyTest_461
                 Assert.True(storage.SaveToFile<CountlyUserDetails>("userdetails.xml", details).Result);
 
                 CountlyEvent loadedEvent = Assert.Single(storage.LoadListFromFile<CountlyEvent>("events.xml").Result);
-                Assert.Equal("kept-id", loadedEvent.segmentation["$id"]);
-                Assert.Equal("2024-05-01T10:00:00.1234567Z", loadedEvent.segmentation["purchased_at"]);
+                Assert.Equal("kept-id", (string)loadedEvent.segmentation["$id"]);
+                Assert.Equal("2024-05-01T10:00:00.1234567Z", (string)loadedEvent.segmentation["purchased_at"]);
 
                 ExceptionEvent loadedException = Assert.Single(storage.LoadListFromFile<ExceptionEvent>("exceptions.xml").Result);
                 Assert.Equal("kept-type", loadedException.Custom["$type"]);

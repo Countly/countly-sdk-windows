@@ -22,10 +22,10 @@ THE SOFTWARE.
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Runtime.Serialization;
 using CountlySDK.Helpers;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
 
 namespace CountlySDK.Entities
@@ -82,14 +82,18 @@ namespace CountlySDK.Entities
         /// Segmentation json-ready object
         /// </summary>        
         [JsonProperty("segmentation")]
-        public Dictionary<String, String> segmentation
+        public JObject segmentation
         {
             get {
                 if (Segmentation == null) {
                     return null;
                 }
 
-                return Segmentation.segmentation.ToDictionary(s => s.Key, s => s.Value);
+                JObject json = new JObject();
+                foreach (SegmentationItem item in Segmentation.segmentation) {
+                    json[item.Key] = item.IsJson ? new JRaw(item.Value) : new JValue(item.Value);
+                }
+                return json;
             }
 
             //needed for deserialization
@@ -100,10 +104,10 @@ namespace CountlySDK.Entities
                 }
 
                 Segmentation = new Segmentation();
-                foreach (var a in value) {
-                    Segmentation.Add(a.Key, a.Value);
+                foreach (JProperty property in value.Properties()) {
+                    bool isText = property.Value.Type == JTokenType.String || property.Value.Type == JTokenType.Null;
+                    Segmentation.Add(property.Name, isText ? (string)property.Value : property.Value.ToString(Formatting.None), !isText);
                 }
-
             }
         }
 
@@ -163,14 +167,16 @@ namespace CountlySDK.Entities
                 if (!Duration.Equals(other.Duration)) { return Duration.Value.CompareTo(other.Duration.Value); }
             }
 
-            if (!(segmentation == null && other.segmentation == null)) {
-                if (segmentation == null) { return -1; }
-                if (other.segmentation == null) { return 1; }
-                if (!segmentation.Count.Equals(other.segmentation.Count)) { return segmentation.Count.CompareTo(other.segmentation.Count); }
+            if (!(Segmentation == null && other.Segmentation == null)) {
+                if (Segmentation == null) { return -1; }
+                if (other.Segmentation == null) { return 1; }
+                List<SegmentationItem> otherItems = other.Segmentation.segmentation;
+                if (!Segmentation.segmentation.Count.Equals(otherItems.Count)) { return Segmentation.segmentation.Count.CompareTo(otherItems.Count); }
 
-                foreach (string a in segmentation.Keys) {
-                    if (!other.segmentation.ContainsKey(a)) { return -1; }
-                    if (!segmentation[a].Equals(other.segmentation[a])) { return segmentation[a].CompareTo(other.segmentation[a]); }
+                foreach (SegmentationItem item in Segmentation.segmentation) {
+                    SegmentationItem otherItem = otherItems.Find(candidate => candidate.Key == item.Key);
+                    if (otherItem == null) { return -1; }
+                    if (item.CompareTo(otherItem) != 0) { return item.CompareTo(otherItem); }
                 }
             }
 

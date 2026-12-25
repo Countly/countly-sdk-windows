@@ -385,7 +385,7 @@ namespace TestProject_common
 
             Assert.Equal(VIEW_EVENT_KEY, viewEvent.Key);
             Assert.Equal(1, viewEvent.Count);
-            Assert.Equal(expected, viewEvent.segmentation);
+            Assert.Equal(expected, viewEvent.segmentation.Properties().ToDictionary(property => property.Name, property => (string)property.Value));
         }
 
         /// <summary>
@@ -394,10 +394,10 @@ namespace TestProject_common
         private void AssertViewEnd(CountlyEvent viewEvent, string viewName)
         {
             Assert.Equal(VIEW_EVENT_KEY, viewEvent.Key);
-            Assert.Equal(new[] { "dur", "name", "segment" }, viewEvent.segmentation.Keys.OrderBy(key => key, StringComparer.Ordinal));
-            Assert.Equal(viewName, viewEvent.segmentation["name"]);
-            Assert.Equal("Windows", viewEvent.segmentation["segment"]);
-            Assert.True(long.Parse(viewEvent.segmentation["dur"]) >= 0);
+            Assert.Equal(new[] { "dur", "name", "segment" }, viewEvent.segmentation.Properties().Select(property => property.Name).OrderBy(key => key, StringComparer.Ordinal));
+            Assert.Equal(viewName, (string)viewEvent.segmentation["name"]);
+            Assert.Equal("Windows", (string)viewEvent.segmentation["segment"]);
+            Assert.True(long.Parse((string)viewEvent.segmentation["dur"]) >= 0);
         }
     }
 }

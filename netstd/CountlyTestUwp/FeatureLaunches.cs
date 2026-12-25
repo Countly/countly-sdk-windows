@@ -72,6 +72,8 @@ namespace CountlyTestUwp
 
             Segmentation segmentation = new Segmentation();
             segmentation.Add("source", "uwp");
+            segmentation.Add("level", 3);
+            segmentation.Add("tags", new[] { "a", "b" });
             await Countly.RecordEvent("uwp_event", 3, 4.5, 1.5, segmentation);
 
             Segmentation viewSegmentation = new Segmentation();
@@ -114,6 +116,9 @@ namespace CountlyTestUwp
 
             JObject customEvent = await server.WaitForEvent("uwp_event");
             Results.Check("events", "event key, count, sum, dur and segmentation", customEvent != null && (int?)customEvent["count"] == 3 && (double?)customEvent["sum"] == 4.5 && (double?)customEvent["dur"] == 1.5 && (string)customEvent["segmentation"]?["source"] == "uwp", customEvent?.ToString(Formatting.None));
+
+            JToken tags = customEvent?["segmentation"]?["tags"];
+            Results.Check("events", "numbers and lists in the segmentation keep their type", customEvent?["segmentation"]?["level"]?.Type == JTokenType.Integer && tags?.Type == JTokenType.Array && (string)tags[1] == "b", customEvent?.ToString(Formatting.None));
 
             JObject view = await server.WaitForEvent("[CLY]_view", "uwp_view");
             Results.Check("views", "view name and segmentation", view != null && (string)view["segmentation"]?["screen"] == "main", view?.ToString(Formatting.None));

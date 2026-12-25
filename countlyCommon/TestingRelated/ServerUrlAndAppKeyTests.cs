@@ -192,7 +192,7 @@ namespace TestProject_common
                 Assert.Contains("Ann", queue[0]["user_details"]);
                 List<CountlyEvent> events = JsonConvert.DeserializeObject<List<CountlyEvent>>(queue[1]["events"]);
                 Assert.Equal(new[] { VIEW_EVENT_KEY, "pending", VIEW_EVENT_KEY }, events.Select(e => e.Key));
-                Assert.Equal("Home", events[2].segmentation["name"]);
+                Assert.Equal("Home", (string)events[2].segmentation["name"]);
                 Assert.True(events[2].segmentation.ContainsKey("dur"));
                 Assert.Contains("old app crash", queue[2]["crash"]);
                 Assert.Equal("1", queue[3]["end_session"]);
@@ -482,7 +482,7 @@ namespace TestProject_common
                 Assert.True(WaitFor(() => Countly.Instance.Events.Count == 0 && Countly.Instance.StoredRequests.Count == 0));
                 List<CountlyEvent> sentEvents = TestHelper.NonServerConfigRequests(server).Where(request => request.Params.ContainsKey("events"))
                     .SelectMany(request => JsonConvert.DeserializeObject<List<CountlyEvent>>(request.Params["events"])).ToList();
-                Assert.Equal(new[] { "Home", "Next" }, sentEvents.Select(e => e.segmentation["name"]));
+                Assert.Equal(new[] { "Home", "Next" }, sentEvents.Select(e => (string)e.segmentation["name"]));
                 Assert.True(sentEvents[0].segmentation.ContainsKey("dur"));
                 Assert.DoesNotContain(EventKeys(server.Requests), key => key == "flushed");
             }
