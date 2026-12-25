@@ -124,6 +124,27 @@ namespace TestProject_common
 
         [Fact]
         /// <summary>
+        /// An event with a timestamp that no date can have, for example one that is not in milliseconds, is still recorded, but
+        /// without an hour and a weekday
+        /// </summary>
+        public void RecordEvent_TimestampOutOfRange()
+        {
+            CountlyConfig cc = TestHelper.GetConfig();
+            cc.EnableBackendMode();
+            // made all queues 1 to look to the queue to detect eq changes
+            cc.SetEventQueueSizeToSend(1).SetBackendModeAppEQSizeToSend(1).SetBackendModeServerEQSizeToSend(1);
+
+            Countly.Instance.Init(cc).Wait();
+            Countly.Instance.BackendMode().RecordEvent("DEVICE_ID", "APP_KEY", TestHelper.v[0], timestamp: long.MaxValue);
+
+            CountlyEvent recorded = ParseEventsFromRequestQueue(0, 1, "DEVICE_ID", "APP_KEY").Single();
+            Assert.Equal(long.MaxValue, recorded.Timestamp);
+            Assert.Null(recorded.Hour);
+            Assert.Null(recorded.Dow);
+        }
+
+        [Fact]
+        /// <summary>
         /// Validate that "RecordEvent" function of the BackendMode does create positive count event even if it is given as negative
         /// All event queue sizes are given as 1 to trigger request creation.
         /// Validating that an events request is generated with positive count
@@ -1116,6 +1137,9 @@ namespace TestProject_common
 
             }
             Assert.True(events[eventIdx].Timestamp > 0);
+            DateTime localTime = TestHelper.LocalTime(events[eventIdx].Timestamp.Value);
+            Assert.Equal(localTime.Hour, events[eventIdx].Hour);
+            Assert.Equal((int)localTime.DayOfWeek, events[eventIdx].Dow);
         }
 
         private List<CountlyEvent> ParseEventsFromRequestQueue(int idx, int count, string deviceId, string appKey)

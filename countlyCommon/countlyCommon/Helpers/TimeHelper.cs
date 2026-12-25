@@ -48,18 +48,30 @@ namespace CountlySDK.Helpers
 
             internal static TimeInstant Get(long timestampInMillis)
             {
+                return Get(timestampInMillis, TimeZoneInfo.Local);
+            }
+
+            /// <summary>
+            /// Returns a moment with its hour and weekday in the given time zone
+            /// </summary>
+            /// <param name="timestampInMillis">milliseconds since 1970, at most 'MaxTimestamp'</param>
+            /// <param name="zone">the time zone</param>
+            /// <returns>the moment</returns>
+            internal static TimeInstant Get(long timestampInMillis, TimeZoneInfo zone)
+            {
                 if (timestampInMillis < 0L) {
                     timestampInMillis = 0;
                     UtilityHelper.CountlyLogging("[TimeInstant][Get] Provided timestamp was less than 0. Value was overridden to 0.");
                 }
 
                 TimeSpan time = TimeSpan.FromMilliseconds(timestampInMillis);
-                DateTime dateTime = new DateTime(1970, 1, 1) + time;
+                DateTime utcTime = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc) + time;
+                DateTime localTime = TimeZoneInfo.ConvertTimeFromUtc(utcTime, zone);
 
                 long timestamp = timestampInMillis;
-                int dow = (int)dateTime.DayOfWeek;
-                int hour = dateTime.TimeOfDay.Hours;
-                string timezone = TimeZoneInfo.Local.GetUtcOffset(dateTime).TotalMinutes.ToString(CultureInfo.InvariantCulture);
+                int dow = (int)localTime.DayOfWeek;
+                int hour = localTime.TimeOfDay.Hours;
+                string timezone = zone.GetUtcOffset(utcTime).TotalMinutes.ToString(CultureInfo.InvariantCulture);
 
                 return new TimeInstant(timestamp, hour, dow, timezone);
             }

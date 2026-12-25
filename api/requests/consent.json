@@ -124,6 +124,8 @@
       "events": [
         {
           "count": 1,
+          "dow": "<masked>",
+          "hour": "<masked>",
           "key": "consented",
           "timestamp": "<masked>"
         }

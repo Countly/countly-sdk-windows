@@ -77,6 +77,8 @@
       "events": [
         {
           "count": 1,
+          "dow": "<masked>",
+          "hour": "<masked>",
           "key": "[CLY]_view",
           "segmentation": {
             "name": "Home",
@@ -107,6 +109,8 @@
       "events": [
         {
           "count": 1,
+          "dow": "<masked>",
+          "hour": "<masked>",
           "key": "[CLY]_view",
           "segmentation": {
             "dur": "<masked>",
@@ -117,6 +121,8 @@
         },
         {
           "count": 1,
+          "dow": "<masked>",
+          "hour": "<masked>",
           "key": "[CLY]_view",
           "segmentation": {
             "name": "Settings",
@@ -163,6 +169,8 @@
       "events": [
         {
           "count": 1,
+          "dow": "<masked>",
+          "hour": "<masked>",
           "key": "[CLY]_view",
           "segmentation": {
             "dur": "<masked>",

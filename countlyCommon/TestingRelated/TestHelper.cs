@@ -500,12 +500,19 @@ namespace TestProject_common
             return result;
         }
 
+        /// <summary>
+        /// Returns the local time of a timestamp in milliseconds
+        /// </summary>
+        internal static DateTime LocalTime(long timestamp)
+        {
+            return new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(timestamp).ToLocalTime();
+        }
+
         internal static void ValidateBaseParams(Dictionary<string, string> queryParams, string deviceId, string appKey, long timestamp = 0)
         {
             //Time related params
             if (timestamp > 0) {
-                TimeSpan time = TimeSpan.FromMilliseconds(timestamp);
-                DateTime dateTime = new DateTime(1970, 1, 1) + time;
+                DateTime dateTime = LocalTime(timestamp);
 
                 int dow = (int)dateTime.DayOfWeek;
                 int hour = dateTime.TimeOfDay.Hours;

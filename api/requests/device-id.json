@@ -111,6 +111,8 @@
       "events": [
         {
           "count": 1,
+          "dow": "<masked>",
+          "hour": "<masked>",
           "key": "after_merge",
           "timestamp": "<masked>"
         }
@@ -192,6 +194,8 @@
       "events": [
         {
           "count": 1,
+          "dow": "<masked>",
+          "hour": "<masked>",
           "key": "after_new_id",
           "timestamp": "<masked>"
         }

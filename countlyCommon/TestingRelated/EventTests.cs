@@ -4,7 +4,9 @@ using System.Linq;
 using System.Threading.Tasks;
 using CountlySDK;
 using CountlySDK.Entities;
+using CountlySDK.CountlyCommon.Helpers;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Xunit;
 using static CountlySDK.CountlyCommon.CountlyBase;
 
@@ -47,6 +49,29 @@ namespace TestProject_common
                 Assert.Null(countlyEvent.Segmentation);
             }
 
+        }
+
+        [Fact]
+        /// <summary>
+        /// Events and views are sent with the local hour and weekday of their timestamp, also after a restart.
+        /// </summary>
+        public async Task Events_HaveTheLocalHourAndWeekday()
+        {
+            await Countly.Instance.Init(TestHelper.CreateConfig());
+            await Countly.RecordEvent("purchase");
+            await Countly.Instance.RecordView("Home");
+
+            string sent = RequestHelper.Json(Countly.Instance.Events);
+            JArray events = JArray.Parse(sent);
+            Assert.Equal(2, events.Count);
+            foreach (JToken recorded in events) {
+                DateTime localTime = TestHelper.LocalTime((long)recorded["timestamp"]);
+                Assert.Equal(localTime.Hour, (int?)recorded["hour"]);
+                Assert.Equal((int)localTime.DayOfWeek, (int?)recorded["dow"]);
+            }
+
+            string stored = TestHelper.DCSSerialize(Countly.Instance.Events);
+            Assert.Equal(sent, RequestHelper.Json(TestHelper.DCSDeserialize<List<CountlyEvent>>(stored)));
         }
 
         [Fact]

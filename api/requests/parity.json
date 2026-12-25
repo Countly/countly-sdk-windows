@@ -77,7 +77,9 @@
       "events": [
         {
           "count": 2,
+          "dow": "<masked>",
           "dur": 5.0,
+          "hour": "<masked>",
           "key": "purchase",
           "segmentation": {
             "hashirama": "-2147483647",

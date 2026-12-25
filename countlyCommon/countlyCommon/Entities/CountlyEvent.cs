@@ -72,6 +72,20 @@ namespace CountlySDK.Entities
         public long? Timestamp { get; set; }
 
         /// <summary>
+        /// Local hour of the timestamp, null for an event that an older version stored
+        /// </summary>
+        [DataMemberAttribute]
+        [JsonProperty("hour")]
+        public int? Hour { get; set; }
+
+        /// <summary>
+        /// Local weekday of the timestamp, 0 is Sunday, null for an event that an older version stored
+        /// </summary>
+        [DataMemberAttribute]
+        [JsonProperty("dow")]
+        public int? Dow { get; set; }
+
+        /// <summary>
         /// Segmentation parameter
         /// </summary>        
         [DataMemberAttribute]
@@ -139,6 +153,11 @@ namespace CountlySDK.Entities
             this.Segmentation = Segmentation;
             this.Duration = Duration;
             this.Timestamp = timestamp;
+            if (timestamp.HasValue && timestamp.Value <= TimeHelper.TimeInstant.MaxTimestamp) {
+                TimeHelper.TimeInstant instant = TimeHelper.TimeInstant.Get(timestamp.Value);
+                Hour = instant.Hour;
+                Dow = instant.Dow;
+            }
         }
 
         public int CompareTo(CountlyEvent other)
