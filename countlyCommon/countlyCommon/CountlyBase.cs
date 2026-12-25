@@ -2212,9 +2212,7 @@ namespace CountlySDK.CountlyCommon
 
             //consent related
             consentRequired = config.consentRequired;
-            if (config.givenConsent != null) {
-                await SetConsentInternal(config.givenConsent, ConsentChangedAction.Initialization);
-            }
+            await SetInitialConsent();
 
             moduleRemoteConfig = new ModuleRemoteConfig(requestHelper, () => ServerUrl, Configuration.enableABTestingAutoEnroll);
             moduleFeedback = new ModuleFeedback(requestHelper, () => ServerUrl);
@@ -2275,9 +2273,9 @@ namespace CountlySDK.CountlyCommon
                 await moduleServerConfig.FetchServerConfig();
                 bool consentWasRequired = consentRequired;
                 consentRequired = Configuration.consentRequired;
-                if (consentRequired && !consentWasRequired && Configuration.givenConsent != null) {
+                if (consentRequired && !consentWasRequired) {
                     //the settings require consent from now on, so the consent of the config counts, as it does at the next start
-                    await SetConsentInternal(Configuration.givenConsent, ConsentChangedAction.Initialization);
+                    await SetInitialConsent();
                 }
                 TryAutoEnterContentZone();
             }
@@ -2968,8 +2966,7 @@ namespace CountlySDK.CountlyCommon
         /// </summary>
         private async Task SendCatchUpRequests()
         {
-            // the consent request needs at least one consent entry
-            if (consentRequired && !Configuration.backendMode && givenConsent.Count > 0) {
+            if (consentRequired && !Configuration.backendMode) {
                 await SendConsentChanges(givenConsent);
             }
 
@@ -3020,6 +3017,14 @@ namespace CountlySDK.CountlyCommon
             await SetConsentInternal(removedConsent, ConsentChangedAction.DeviceIDChangedNotMerged);
         }
 
+        /// <summary>
+        /// Takes over the consent of the config, which can give none, and tells the server the state of every feature
+        /// </summary>
+        private Task SetInitialConsent()
+        {
+            return SetConsentInternal(Configuration.givenConsent ?? new Dictionary<ConsentFeatures, bool>(), ConsentChangedAction.Initialization);
+        }
+
         internal async Task SetConsentInternal(Dictionary<ConsentFeatures, bool> consentChanges, ConsentChangedAction action = ConsentChangedAction.ConsentUpdated)
         {
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'SetConsentInternal'");
@@ -3052,7 +3057,9 @@ namespace CountlySDK.CountlyCommon
                 }
             }
 
-            if (valuesToUpdate.Count > 0) {
+            //the server also has to know the state when the app gives no consent, but in backend mode there is no user to tell it about
+            bool sendInitialState = action == ConsentChangedAction.Initialization && !Configuration.backendMode;
+            if (valuesToUpdate.Count > 0 || sendInitialState) {
                 //send request of the consent changes
                 bool sendChanges = action == ConsentChangedAction.ConsentUpdated || action == ConsentChangedAction.Initialization;
                 if (sendChanges) {

@@ -226,6 +226,66 @@ namespace TestProject_common
         }
 
         /// <summary>
+        /// The consent states in the request queue, each with the app key it is for
+        /// </summary>
+        private static List<KeyValuePair<string, JObject>> QueuedConsentStates()
+        {
+            return Countly.Instance.StoredRequests.Select(stored => TestHelper.GetParams(stored.Request))
+                .Where(request => request.ContainsKey("consent"))
+                .Select(request => new KeyValuePair<string, JObject>(request["app_key"], JObject.Parse(request["consent"])))
+                .ToList();
+        }
+
+        /// <summary>
+        /// While consent is required, the server gets the state once after the init, also when the app gives no consent, and a
+        /// new app gets it again.
+        /// </summary>
+        [Fact]
+        public void TestConsentRequest_NoConsentGiven()
+        {
+            CountlyConfig cc = TestHelper.CreateConfig();
+            cc.consentRequired = true;
+            Countly.Instance.Init(cc).Wait();
+
+            KeyValuePair<string, JObject> state = Assert.Single(QueuedConsentStates());
+            Assert.Equal(11, state.Value.Count);
+            Assert.All(state.Value.Properties(), feature => Assert.False((bool)feature.Value));
+
+            Countly.Instance.ChangeAppKey("NEW_APP_KEY").Wait();
+            Assert.Equal(new[] { TestHelper.APP_KEY, "NEW_APP_KEY" }, QueuedConsentStates().Select(sent => sent.Key));
+        }
+
+        /// <summary>
+        /// The state is also sent when the SDK behavior settings start to require consent during the init.
+        /// </summary>
+        [Fact]
+        public void TestConsentRequest_RequiredByTheSettings()
+        {
+            using (MockHttpServer server = new MockHttpServer(body => body.Contains("method=sc") ? "{\"v\":1,\"t\":1,\"c\":{\"cr\":true}}" : null)) {
+                CountlyConfig cc = TestHelper.CreateConfig();
+                cc.serverUrl = server.Url;
+                Countly.Instance.Init(cc).Wait();
+
+                Assert.True(Countly.Instance.consentRequired);
+                Assert.Single(QueuedConsentStates());
+            }
+        }
+
+        /// <summary>
+        /// In backend mode every request is for a device of its own, so no state is sent.
+        /// </summary>
+        [Fact]
+        public void TestConsentRequest_BackendMode()
+        {
+            CountlyConfig cc = TestHelper.CreateConfig();
+            cc.consentRequired = true;
+            cc.EnableBackendMode();
+            Countly.Instance.Init(cc).Wait();
+
+            Assert.Empty(QueuedConsentStates());
+        }
+
+        /// <summary>
         /// Case: If 'RequiresConsent' is set in the configuration and individual consents are given and removed to multiple features after initialization.
         /// </summary>
         [Fact]
@@ -237,9 +297,9 @@ namespace TestProject_common
             Countly.Instance.Init(cc).Wait();
             Countly.Instance.deferUpload = true;
 
-            //this should be a empty location request
-            Assert.Single(Countly.Instance.StoredRequests);
-            StoredRequest request = Countly.Instance.StoredRequests.ElementAt(0);
+            //these should be the consent state and a empty location request
+            Assert.Equal(2, Countly.Instance.StoredRequests.Count);
+            StoredRequest request = Countly.Instance.StoredRequests.ElementAt(1);
             Assert.Contains("&location=", request.Request);
 
 
@@ -251,10 +311,9 @@ namespace TestProject_common
             consent.Add(ConsentFeatures.Users, true);
             Countly.Instance.SetConsent(consent).Wait();
 
-            Assert.Equal(2, Countly.Instance.StoredRequests.Count);
-            //ignoring the first request since it's an empty location
-            //second request is the consent one
-            request = Countly.Instance.StoredRequests.ElementAt(1);
+            Assert.Equal(3, Countly.Instance.StoredRequests.Count);
+            //ignoring the first two requests, the third one is the consent one
+            request = Countly.Instance.StoredRequests.ElementAt(2);
             NameValueCollection collection = HttpUtility.ParseQueryString(request.Request);
             JObject consentObj = JObject.Parse(collection.Get("consent"));
 
@@ -277,9 +336,9 @@ namespace TestProject_common
             Countly.Instance.SetConsent(consentToRemove).Wait();
 
             //there should now be a consent request with changes and a "end session" request
-            Assert.Equal(3, Countly.Instance.StoredRequests.Count);
+            Assert.Equal(4, Countly.Instance.StoredRequests.Count);
 
-            request = Countly.Instance.StoredRequests.ElementAt(2);
+            request = Countly.Instance.StoredRequests.ElementAt(3);
             collection = HttpUtility.ParseQueryString(request.Request);
             consentObj = JObject.Parse(collection.Get("consent"));
 
