@@ -376,14 +376,6 @@ namespace CountlySDK.Helpers
         }
 
         /// <summary>
-        /// Cuts the keys and values of segments to their limits, see TrimKey and TrimValue
-        /// </summary>
-        /// <param name="segments">the segments, can be null</param>
-        /// <param name="maxKeyLength">the key length limit</param>
-        /// <param name="maxValueSize">the value size limit</param>
-        /// <param name="area">feature area of the calling method for the log codes, null for none</param>
-        /// <returns>new segments within the limits</returns>
-        /// <summary>
         /// Cuts each text in a list to the limit for values
         /// </summary>
         /// <param name="k">key of the list</param>
@@ -407,6 +399,14 @@ namespace CountlySDK.Helpers
             }
         }
 
+        /// <summary>
+        /// Cuts the keys and values of segments to their limits, see TrimKey and TrimValue
+        /// </summary>
+        /// <param name="segments">the segments, can be null</param>
+        /// <param name="maxKeyLength">the key length limit</param>
+        /// <param name="maxValueSize">the value size limit</param>
+        /// <param name="area">feature area of the calling method for the log codes, null for none</param>
+        /// <returns>new segments within the limits</returns>
         internal static Dictionary<string, string> FixSegmentKeysAndValues(Dictionary<string, string> segments, int maxKeyLength, int maxValueSize, string area = null)
         {
             if (segments == null || segments.Count == 0) {
