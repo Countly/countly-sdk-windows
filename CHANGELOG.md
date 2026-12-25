@@ -4,6 +4,7 @@
 * Added a backoff mechanism. When the server answers a queued request slowly, the SDK pauses sending the request queue for a while, so a struggling server gets time to recover. Recording goes on, and sending starts again by itself. It is set in SDK behavior settings.
 
 * Mitigated an issue where sessions were sent without the "sessions" consent while consent was required. A session the app began without the consent now begins once the consent is given, unless the app ended it first.
+* Mitigated an issue where removing the "location" consent did not ask the server to erase the location.
 * Mitigated an issue where a device ID change without merge began a session that the app had already ended.
 * "SessionBegin" while a session is running is now ignored instead of sending another begin_session. It, and "SessionUpdate" or "SessionEnd" without a running session, now log a warning and are counted in the SDK health check.
 * Mitigated an issue where updates were still sent after the end of a session that had begun twice. A second "SessionBegin" caused it and, while consent was required, giving the consent again after a device ID change without merge.
