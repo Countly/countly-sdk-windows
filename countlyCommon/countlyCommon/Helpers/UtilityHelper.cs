@@ -258,12 +258,12 @@ namespace CountlySDK.Helpers
             return values;
         }
 
-        internal static string TrimUrl(string v)
+        internal static string TrimUrl(string v, int maxLength)
         {
-            if (v != null && v.Length > 4096) {
-                UtilityHelper.CountlyLogging("[UtilityHelper] TrimUrl : Max allowed length of 'PictureUrl' is 4096.", LogLevel.WARNING);
+            if (v != null && v.Length > maxLength) {
+                UtilityHelper.CountlyLogging("[UtilityHelper] TrimUrl : Max allowed length of 'PictureUrl' is " + maxLength + ".", LogLevel.WARNING);
                 ModuleHealthCheck.Track("w202");
-                v = Cut(v, 4096);
+                v = Cut(v, maxLength);
             }
 
             return v;

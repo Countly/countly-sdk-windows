@@ -4,6 +4,7 @@ using System.IO;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
+using CountlySDK.CountlyCommon;
 using CountlySDK.CountlyCommon.Server;
 using CountlySDK.CountlyCommon.Server.Responses;
 using CountlySDK.Helpers;
@@ -56,6 +57,10 @@ namespace CountlySDK
 
                 HttpWebRequest request = (HttpWebRequest)WebRequest.Create(address);
                 request.Method = "POST";
+                if (requestTimeoutDuration > 0) {
+                    request.Timeout = CountlyBase.TimerIntervalMs(requestTimeoutDuration);
+                    request.ReadWriteTimeout = CountlyBase.TimerIntervalMs(requestTimeoutDuration);
+                }
                 request.ContentType = "application/json";
 
                 if (customNetworkHeaders != null) {

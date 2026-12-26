@@ -5,6 +5,10 @@
 * Added numbers and booleans as values of custom user properties, set with "Countly.UserDetails.Custom.Add". Text values work as before.
 * Added a backoff mechanism. When the server answers a queued request slowly, the SDK pauses sending the request queue for a while, so a struggling server gets time to recover. Recording goes on, and sending starts again by itself. It is set in SDK behavior settings.
 * Added configuration option "EnableTempConsentMode" to record in memory until the user gives or removes consent.
+* Added configuration option "SetRequestTimeoutDuration" to set how long a request waits for the server.
+* Added configuration option "SetRequestDropAgeHours" to drop requests that could not be sent for this many hours. Every request is kept by default.
+* Added configuration option "MaxValueSizePicture" to set the longest user picture URL. The default is 4096 characters.
+* Added a new function "RecordMetrics" to send the device metrics without a session.
 * Added new functions "GiveAllConsents" and "RemoveAllConsents" to give or remove the consent for all features.
 
 * Mitigated an issue where sessions were sent without the "sessions" consent while consent was required. A session the app began without the consent now begins once the consent is given, unless the app ended it first.
