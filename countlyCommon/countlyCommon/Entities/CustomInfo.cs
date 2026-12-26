@@ -26,6 +26,7 @@ using System.Linq;
 using System.Runtime.Serialization;
 using CountlySDK.Helpers;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using static CountlySDK.CountlyCommon.CountlyBase;
 
 namespace CountlySDK.Entities
@@ -56,22 +57,94 @@ namespace CountlySDK.Entities
         /// <param name="Value">item value</param>
         public void Add(string Name, string Value)
         {
-            if (string.IsNullOrEmpty(Name)) {
+            Add(Name, Value, false);
+        }
+
+        /// <summary>
+        /// Adds new custom item
+        /// </summary>
+        /// <param name="Name">item name</param>
+        /// <param name="Value">item value, a whole number</param>
+        public void Add(string Name, long Value)
+        {
+            Add(Name, JsonConvert.ToString(Value), true);
+        }
+
+        /// <summary>
+        /// Adds new custom item
+        /// </summary>
+        /// <param name="Name">item name</param>
+        /// <param name="Value">item value, a number. One that is not finite is ignored</param>
+        public void Add(string Name, double Value)
+        {
+            if (double.IsNaN(Value) || double.IsInfinity(Value)) {
+                UtilityHelper.CountlyLogging("[CustomInfo] Add, the value of [" + Name + "] is not a finite number, ignoring", LogLevel.WARNING);
+                return;
+            }
+            Add(Name, JsonConvert.ToString(Value), true);
+        }
+
+        /// <summary>
+        /// Adds new custom item
+        /// </summary>
+        /// <param name="Name">item name</param>
+        /// <param name="Value">item value</param>
+        public void Add(string Name, bool Value)
+        {
+            Add(Name, JsonConvert.ToString(Value), true);
+        }
+
+        /// <summary>
+        /// Adds an item or replaces the one with the same name. Text that is null removes the item
+        /// </summary>
+        /// <param name="name">item name</param>
+        /// <param name="value">text, or the JSON of a number or a boolean</param>
+        /// <param name="isJson">whether the value is JSON</param>
+        internal void Add(string name, string value, bool isJson)
+        {
+            if (string.IsNullOrEmpty(name)) {
                 UtilityHelper.CountlyLogging("[CustomInfo] Add, the item name is null or empty, ignoring", LogLevel.WARNING);
                 return;
             }
 
-            if (this[Name] != null) {
-                Remove(Name);
+            if (this[name] != null) {
+                Remove(name);
             }
 
-            if (Value != null) {
+            if (value != null) {
                 lock (sync) {
-                    items.Add(new CustomInfoItem(Name, Value));
+                    items.Add(new CustomInfoItem(name, value) { IsJson = isJson });
                 }
             }
 
             CollectionChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// Returns a copy of the list of items, without those that an earlier version stored without a name
+        /// </summary>
+        internal List<CustomInfoItem> CopyItems()
+        {
+            lock (sync) {
+                return items.Where(item => item.Name != null).ToList();
+            }
+        }
+
+        /// <summary>
+        /// Returns the items as the JSON object of a request, null when there are none
+        /// </summary>
+        internal JObject ToJson()
+        {
+            List<CustomInfoItem> copy = CopyItems();
+            if (copy.Count == 0) {
+                return null;
+            }
+
+            JObject json = new JObject();
+            foreach (CustomInfoItem item in copy) {
+                json[item.Name] = item.IsJson ? new JRaw(item.Value) : new JValue(item.Value);
+            }
+            return json;
         }
 
         /// <summary>

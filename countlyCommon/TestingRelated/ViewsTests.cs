@@ -385,19 +385,21 @@ namespace TestProject_common
 
             Assert.Equal(VIEW_EVENT_KEY, viewEvent.Key);
             Assert.Equal(1, viewEvent.Count);
-            Assert.Equal(expected, viewEvent.segmentation);
+            Assert.Null(viewEvent.Duration);
+            Assert.Equal(expected, viewEvent.segmentation.Properties().ToDictionary(property => property.Name, property => (string)property.Value));
         }
 
         /// <summary>
-        /// Asserts that the event ends the named view: it carries only the view name, the platform and the duration in seconds.
+        /// Asserts that the event ends the named view: it has the duration in seconds, and its segmentation only the view name
+        /// and the platform.
         /// </summary>
         private void AssertViewEnd(CountlyEvent viewEvent, string viewName)
         {
             Assert.Equal(VIEW_EVENT_KEY, viewEvent.Key);
-            Assert.Equal(new[] { "dur", "name", "segment" }, viewEvent.segmentation.Keys.OrderBy(key => key, StringComparer.Ordinal));
-            Assert.Equal(viewName, viewEvent.segmentation["name"]);
-            Assert.Equal("Windows", viewEvent.segmentation["segment"]);
-            Assert.True(long.Parse(viewEvent.segmentation["dur"]) >= 0);
+            Assert.True(viewEvent.Duration >= 0);
+            Assert.Equal(new[] { "name", "segment" }, viewEvent.segmentation.Properties().Select(property => property.Name).OrderBy(key => key, StringComparer.Ordinal));
+            Assert.Equal(viewName, (string)viewEvent.segmentation["name"]);
+            Assert.Equal("Windows", (string)viewEvent.segmentation["segment"]);
         }
     }
 }

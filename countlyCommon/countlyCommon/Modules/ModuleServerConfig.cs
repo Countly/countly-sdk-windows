@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using CountlySDK.CountlyCommon.Entities;
 using CountlySDK.CountlyCommon.Helpers;
 using CountlySDK.CountlyCommon.Server.Responses;
+using CountlySDK.Entities;
 using CountlySDK.Helpers;
 using Newtonsoft.Json.Linq;
 using static CountlySDK.CountlyCommon.CountlyBase;
@@ -196,22 +197,23 @@ namespace CountlySDK.CountlyCommon
         }
 
         /// <summary>Applies the user property filter (upb/upw) and the cache limit (upcl) to custom user properties.</summary>
-        internal Dictionary<string, string> FilterUserProperties(Dictionary<string, string> properties)
+        internal CustomInfo FilterUserProperties(CustomInfo properties)
         {
-            if (properties == null) { return null; }
             lock (configLock) {
-                Dictionary<string, string> result = new Dictionary<string, string>();
-                foreach (KeyValuePair<string, string> kv in properties) {
-                    if (!IsAllowedByFilter(kv.Key, userPropertyFilter, userPropertyFilterIsWhitelist)) {
-                        UtilityHelper.CountlyLogging("[ModuleServerConfig] FilterUserProperties, user property filtered out by server config: " + kv.Key);
+                CustomInfo result = new CustomInfo();
+                int count = 0;
+                foreach (CustomInfoItem item in properties.CopyItems()) {
+                    if (!IsAllowedByFilter(item.Name, userPropertyFilter, userPropertyFilterIsWhitelist)) {
+                        UtilityHelper.CountlyLogging("[ModuleServerConfig] FilterUserProperties, user property filtered out by server config: " + item.Name);
                         continue;
                     }
-                    if (result.Count >= currentUserPropertyCacheLimit) {
-                        UtilityHelper.CountlyLogging("[ModuleServerConfig] FilterUserProperties, user property cache limit [" + currentUserPropertyCacheLimit + "] reached, dropping: " + kv.Key, LogLevel.WARNING);
+                    if (count >= currentUserPropertyCacheLimit) {
+                        UtilityHelper.CountlyLogging("[ModuleServerConfig] FilterUserProperties, user property cache limit [" + currentUserPropertyCacheLimit + "] reached, dropping: " + item.Name, LogLevel.WARNING);
                         ModuleHealthCheck.Track("w203");
                         continue;
                     }
-                    result[kv.Key] = kv.Value;
+                    result.Add(item.Name, item.Value, item.IsJson);
+                    count++;
                 }
                 return result;
             }

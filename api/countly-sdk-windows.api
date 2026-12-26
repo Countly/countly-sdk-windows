@@ -249,6 +249,9 @@ CountlySDK.Entities.CountlyConfig.deviceIdMethod field DeviceIdMethod
 CountlySDK.Entities.CountlyUserDetails class : CountlyUserDetailsBase
 CountlySDK.Entities.CountlyUserDetails.NotifyDetailsChanged() method void protected override
 CountlySDK.Entities.CustomInfo class : IComparable<CustomInfo>
+CountlySDK.Entities.CustomInfo.Add(string, bool) method void
+CountlySDK.Entities.CustomInfo.Add(string, double) method void
+CountlySDK.Entities.CustomInfo.Add(string, long) method void
 CountlySDK.Entities.CustomInfo.Add(string, string) method void
 CountlySDK.Entities.CustomInfo.Clear() method void
 CountlySDK.Entities.CustomInfo.CompareTo(CustomInfo) method int
@@ -275,6 +278,10 @@ CountlySDK.Helpers.TimerHelper class sealed : CancellationTokenSource, IDisposab
 CountlySDK.Helpers.TimerHelper.Dispose() method void
 CountlySDK.Helpers.TimerHelper.TimerHelper(TimerCallback, object, int, int) constructor
 CountlySDK.Segmentation class : IComparable<Segmentation>
+CountlySDK.Segmentation.Add(string, IEnumerable) method void
+CountlySDK.Segmentation.Add(string, bool) method void
+CountlySDK.Segmentation.Add(string, double) method void
+CountlySDK.Segmentation.Add(string, long) method void
 CountlySDK.Segmentation.Add(string, string) method void
 CountlySDK.Segmentation.CompareTo(Segmentation) method int
 CountlySDK.Segmentation.Segmentation() constructor

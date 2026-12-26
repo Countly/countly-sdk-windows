@@ -28,8 +28,6 @@ namespace TestProject_common
         private static readonly string[] MaskedParams = { "timestamp", "hour", "dow", "tz", "sdk_version", "av", "rr", "checksum", "checksum256", "session_duration" };
         private static readonly string[] JsonParams = { "events", "metrics", "user_details", "crash", "consent", "hc" };
         private static readonly string[] MaskedEventFields = { "timestamp", "hour", "dow", "id", "pvid", "cvid", "peid" };
-        // a view's duration, which this SDK sends in the segmentation
-        private static readonly string[] MaskedViewSegments = { "dur" };
         // the device fields only the .NET Framework builds read, left out so that their requests compare with the records
         private static readonly string[] FrameworkOnlyDeviceFields = { "_resolution", "_ram_current", "_ram_total" };
         private static readonly string[] MaskedCrashFields = { "_error", "_run", "_os", "_os_version", "_resolution", "_density", "_locale", "_device", "_device_type", "_manufacture", "_manufacturer", "_cpu", "_opengl", "_ram_current", "_ram_total", "_disk_current", "_disk_total", "_bat", "_orientation", "_root", "_online", "_muted", "_background" };
@@ -62,11 +60,15 @@ namespace TestProject_common
                 await Countly.Instance.SessionBegin();
                 Segmentation segmentation = new Segmentation();
                 segmentation.Add("nar", "uto");
-                segmentation.Add("sasuke", "2147483647");
-                segmentation.Add("sakura", "false");
-                segmentation.Add("itachi", "1.7976931348623157e+308");
-                segmentation.Add("kakaski", "5e-324");
-                segmentation.Add("hashirama", "-2147483647");
+                segmentation.Add("sasuke", 2147483647);
+                segmentation.Add("sakura", false);
+                segmentation.Add("itachi", 1.7976931348623157e+308);
+                segmentation.Add("kakaski", 5e-324);
+                segmentation.Add("hashirama", -2147483647);
+                segmentation.Add("stringList", new[] { "value1", "value2", "value3" });
+                segmentation.Add("intList", new[] { 1, 2, 3 });
+                segmentation.Add("doubleList", new[] { 1.1, 2.2, 3.3 });
+                segmentation.Add("boolList", new[] { true, false, true });
                 await Countly.RecordEvent("purchase", 2, 9.99, 5, segmentation);
                 Countly.UserDetails.Name = "John Doe";
                 Countly.UserDetails.Username = "john_d";
@@ -77,7 +79,7 @@ namespace TestProject_common
                 Countly.UserDetails.Gender = "M";
                 Countly.UserDetails.BirthYear = 1980;
                 Countly.UserDetails.Custom.Add("tier", "gold");
-                Countly.UserDetails.Custom.Add("age", "30");
+                Countly.UserDetails.Custom.Add("age", 30);
                 Countly.UserDetails.Save();
                 await QueuedUserDetails();
                 await Countly.Instance.SessionUpdate(60);
@@ -335,7 +337,7 @@ namespace TestProject_common
         }
 
         /// <summary>
-        /// An event with the values that change from run to run masked, for a view also in its segmentation.
+        /// An event with the values that change from run to run masked, for a view also its duration.
         /// </summary>
         /// <param name="value">the event</param>
         /// <returns>the masked event</returns>
@@ -344,14 +346,7 @@ namespace TestProject_common
             if (!(value is JObject sentEvent)) {
                 return Sorted(value);
             }
-            if ((string)sentEvent["key"] != "[CLY]_view") {
-                return Masked(sentEvent, MaskedEventFields);
-            }
-            JObject view = Masked(sentEvent, MaskedEventFields.Concat(new[] { "dur" }).ToArray());
-            if (view["segmentation"] is JObject segmentation) {
-                view["segmentation"] = Masked(segmentation, MaskedViewSegments);
-            }
-            return view;
+            return Masked(sentEvent, (string)sentEvent["key"] == "[CLY]_view" ? MaskedEventFields.Concat(new[] { "dur" }).ToArray() : MaskedEventFields);
         }
 
         /// <summary>

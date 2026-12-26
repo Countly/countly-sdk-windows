@@ -1,6 +1,8 @@
 ## XX.XX.XX
 * ! Minor breaking change ! User details set while consent is required and not given for "users" are now dropped. Previously they were sent without the consent. Set them after the consent is given, at every start of the app. "UploadUserPicture" now returns false without the consent.
 
+* Added numbers, booleans and lists as values of a "Segmentation". Each item of a list is a value of its own on the dashboard. Text values work as before.
+* Added numbers and booleans as values of custom user properties, set with "Countly.UserDetails.Custom.Add". Text values work as before.
 * Added a backoff mechanism. When the server answers a queued request slowly, the SDK pauses sending the request queue for a while, so a struggling server gets time to recover. Recording goes on, and sending starts again by itself. It is set in SDK behavior settings.
 
 * Mitigated an issue where sessions were sent without the "sessions" consent while consent was required. A session the app began without the consent now begins once the consent is given, unless the app ended it first.
@@ -13,6 +15,11 @@
 * Mitigated an issue where the SDK could keep the earlier choice when a consent was changed back right away, and where removing the "sessions" consent ended the session only after the server had answered.
 * Mitigated an issue where the consent given in the config was ignored at the first start when only the SDK behavior settings require consent.
 * Mitigated an issue where the duration of every second view was not sent, because the end of a view that started while the view before it was being ended was lost. A view could also end twice at the end of a session.
+* Mitigated an issue where the last events, crash reports and the end of the last view of a session were sent after the end of the session.
+* The duration of a view is now sent as the duration of its event and no longer in the segmentation, as in the other events with a duration.
+* Mitigated an issue where the hour and the weekday of requests were in UTC instead of the local time of the user, and events and views had none.
+* Events and views now carry IDs that link them to the view and the custom event before them.
+* Mitigated an issue where the server did not know that a user had given no consent. While consent is required, the SDK now sends the consent state after every init.
 * Mitigated an issue where a content zone interval of 15 seconds, set with "ContentZoneTimerInterval" or in SDK behavior settings, was ignored. 15 seconds is the smallest valid interval.
 * Mitigated an issue where events sent by content were recorded without their duration, which left the average visible time of in-app messages and the average completion time of surveys empty.
 * Mitigated an issue where a text cut at a length limit could end with half of an emoji. On .NET Framework, recording it threw an exception, and no more data was sent until the next start. Such an emoji is now left out, and half of one in a text from the app is replaced.
