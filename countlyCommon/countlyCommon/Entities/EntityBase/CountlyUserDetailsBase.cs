@@ -487,6 +487,7 @@ namespace CountlySDK.CountlyCommon.Entities.EntityBase
                 return;
             }
 
+            int visit = cly.currentVisit;
             if (!cly.IsConsentGiven(ConsentFeatures.Users)) {
                 UtilityHelper.CountlyLogging("[Countly] [CountlyUserDetailsBase] ModifyCustomData, 'Users' consent not given, ignoring");
                 return;
@@ -510,6 +511,9 @@ namespace CountlySDK.CountlyCommon.Entities.EntityBase
             bool isArrayModifier = mod == "$push" || mod == "$addToSet" || mod == "$pull";
             bool overCacheLimit = false;
             lock (modifiersLock) {
+                if (visit != cly.currentVisit) {
+                    return;
+                }
                 JObject modifiers = customModifiers ?? new JObject();
                 JObject pending = modifiers[truncatedKey] as JObject;
                 if (pending == null && modifiers.Count >= cacheLimit) {

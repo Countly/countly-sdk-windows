@@ -125,7 +125,7 @@ namespace CountlySDK
         protected override bool SaveUserDetails()
         {
             lock (sync) {
-                return Storage.Instance.SaveToFile<CountlyUserDetails>(userDetailsFilename, UserDetails).Result;
+                return ConsentIsUndecided || Storage.Instance.SaveToFile<CountlyUserDetails>(userDetailsFilename, UserDetails).Result;
             }
         }
 

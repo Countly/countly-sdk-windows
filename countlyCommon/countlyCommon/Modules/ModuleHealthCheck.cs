@@ -365,10 +365,14 @@ namespace CountlySDK.CountlyCommon
         }
 
         /// <summary>
-        /// Stores all counters, the method usage and log codes included
+        /// Stores all counters, the method usage and log codes included. While the consent is undecided they stay in memory only.
         /// </summary>
         internal void SaveState()
         {
+            if (Countly.Instance.ConsentIsUndecided) {
+                return;
+            }
+
             JObject o = new JObject();
             lock (hcLock) {
                 o["LErr"] = countError;
@@ -490,7 +494,8 @@ namespace CountlySDK.CountlyCommon
         /// <summary>
         /// Sends the health check once per SDK start, as a direct request. Once the server confirms it, the reported
         /// amounts are taken away from the counters; otherwise everything is sent again at the next start. Logs
-        /// nothing at warning or error level, since such a log would be counted here again.
+        /// nothing at warning or error level, since such a log would be counted here again. Not sent while the consent is
+        /// undecided.
         /// </summary>
         internal async Task SendHealthCheck()
         {
@@ -499,12 +504,19 @@ namespace CountlySDK.CountlyCommon
                 return;
             }
 
+            if (Countly.Instance.ConsentIsUndecided) {
+                UtilityHelper.CountlyLogging("[ModuleHealthCheck] SendHealthCheck, the consent is undecided, it is sent after the answer");
+                return;
+            }
+
+            bool alreadySent;
             lock (hcLock) {
-                if (healthCheckSent) {
-                    UtilityHelper.CountlyLogging("[ModuleHealthCheck] SendHealthCheck, already sent this lifecycle, skipping");
-                    return;
-                }
+                alreadySent = healthCheckSent;
                 healthCheckSent = true;
+            }
+            if (alreadySent) {
+                UtilityHelper.CountlyLogging("[ModuleHealthCheck] SendHealthCheck, already sent this lifecycle, skipping");
+                return;
             }
 
             HealthSnapshot sent = Snapshot();

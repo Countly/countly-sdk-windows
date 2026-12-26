@@ -138,6 +138,8 @@ namespace CountlySDK.CountlyCommon
 
         public async Task EnrollIntoABTestsForKeys(List<string> keys)
         {
+            if (Countly.Instance.ConsentIsUndecided) { return; }
+
             if (keys == null || keys.Count == 0) {
                 UtilityHelper.CountlyLogging("[ModuleRemoteConfig] EnrollIntoABTestsForKeys, no keys provided, ignoring call", LogLevel.WARNING);
                 ModuleHealthCheck.Track("w700");
@@ -153,6 +155,8 @@ namespace CountlySDK.CountlyCommon
 
         public async Task ExitABTestsForKeys(List<string> keys = null)
         {
+            if (Countly.Instance.ConsentIsUndecided) { return; }
+
             IDictionary<string, object> abParams = new Dictionary<string, object> {
                 { "method", "ab_opt_out" }
             };

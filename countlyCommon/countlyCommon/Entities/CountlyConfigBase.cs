@@ -166,6 +166,11 @@ namespace CountlySDK.CountlyCommon.Entities
         internal bool autoContentTriggersDisabled = false;
 
         /// <summary>
+        /// When true, the SDK records into memory until the user gives or removes the consent for all features.
+        /// </summary>
+        internal bool tempConsentModeEnabled;
+
+        /// <summary>
         /// Disabled the location tracking on the Countly server
         /// </summary>
         public void DisableLocation()
@@ -203,6 +208,7 @@ namespace CountlySDK.CountlyCommon.Entities
         /// Sets maximum size of the request queue, default value is 1000
         /// The queue is cut to this size only in backend mode. In both modes, a slow server answer starts a pause only when at
         /// most a share of this size waits at that moment; a pause that has started goes on while the queue fills up
+        /// With "EnableTempConsentMode" it also limits what waits in memory for the answer of the user, the oldest is dropped
         /// </summary>
         /// <param name="requestQueueMaxSize">new request queue size</param> 
         /// <returns>Config for the call chaining</returns>
@@ -399,6 +405,21 @@ namespace CountlySDK.CountlyCommon.Entities
         public CountlyConfigBase DisableAutoEnrollInABTesting()
         {
             enableABTestingAutoEnroll = false;
+            return this;
+        }
+
+        /// <summary>
+        /// Until the user gives or removes the consent for all features, the SDK records as with consent, but keeps
+        /// everything in memory and sends nothing. "GiveAllConsents" stores and sends what was recorded,
+        /// "RemoveAllConsents" deletes it. What was recorded is lost when the app ends before the answer. Remote config,
+        /// feedback and content wait for the consent. The answer is not stored, so give or remove the consent after every
+        /// init. After a device ID change without merge the next user has not answered yet. Has an effect only while consent
+        /// is required. With this option consent is given and removed for all features at once only. Off by default.
+        /// </summary>
+        /// <returns>Config for call chaining</returns>
+        public CountlyConfigBase EnableTempConsentMode()
+        {
+            tempConsentModeEnabled = true;
             return this;
         }
 

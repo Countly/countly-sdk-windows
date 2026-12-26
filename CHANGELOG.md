@@ -4,6 +4,8 @@
 * Added numbers, booleans and lists as values of a "Segmentation". Each item of a list is a value of its own on the dashboard. Text values work as before.
 * Added numbers and booleans as values of custom user properties, set with "Countly.UserDetails.Custom.Add". Text values work as before.
 * Added a backoff mechanism. When the server answers a queued request slowly, the SDK pauses sending the request queue for a while, so a struggling server gets time to recover. Recording goes on, and sending starts again by itself. It is set in SDK behavior settings.
+* Added configuration option "EnableTempConsentMode" to record in memory until the user gives or removes consent.
+* Added new functions "GiveAllConsents" and "RemoveAllConsents" to give or remove the consent for all features.
 
 * Mitigated an issue where sessions were sent without the "sessions" consent while consent was required. A session the app began without the consent now begins once the consent is given, unless the app ended it first.
 * Mitigated an issue where removing the "location" consent did not ask the server to erase the location.
