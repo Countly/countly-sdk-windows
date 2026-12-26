@@ -83,7 +83,7 @@ namespace CountlySDK.CountlyCommon.Entities
         /// <summary>
         /// Maximum length of the user picture URL, "Countly.UserDetails.Picture". A longer one is cut. A value below 1 is ignored
         /// </summary>
-        public int MaxValueSizePicture = 4096;
+        public int MaxValueSizePicture { get; set; } = 4096;
 
         /// <summary>
         /// Max amount of custom (dev provided) segmentation in one event
@@ -127,12 +127,12 @@ namespace CountlySDK.CountlyCommon.Entities
         /// <summary>
         /// Seconds a request waits for the server, 0 for the default of the platform
         /// </summary>
-        internal int RequestTimeoutDuration = 0;
+        internal int RequestTimeoutDuration;
 
         /// <summary>
         /// Requests older than this many hours are dropped, 0 keeps every request
         /// </summary>
-        internal int RequestDropAgeHours = 0;
+        internal int RequestDropAgeHours;
 
         /// <summary>
         /// A warning for each value that a method of this class ignored. The init logs and counts them, as the log listener and

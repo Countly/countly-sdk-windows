@@ -162,7 +162,7 @@ CountlySDK.CountlyCommon.Entities.CountlyConfigBase.MaxSegmentationValues field 
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.MaxStackTraceLineLength field int
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.MaxStackTraceLinesPerThread field int
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.MaxValueSize field int
-CountlySDK.CountlyCommon.Entities.CountlyConfigBase.MaxValueSizePicture field int
+CountlySDK.CountlyCommon.Entities.CountlyConfigBase.MaxValueSizePicture property int { get; set; }
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.SetBackendModeAppEQSizeToSend(int) method CountlyConfigBase
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.SetBackendModeServerEQSizeToSend(int) method CountlyConfigBase
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.SetEventQueueSizeToSend(int) method CountlyConfigBase
