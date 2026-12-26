@@ -81,6 +81,11 @@ namespace CountlySDK.CountlyCommon.Entities
         public int MaxValueSize = 256;
 
         /// <summary>
+        /// Maximum length of the user picture URL, "Countly.UserDetails.Picture". A longer one is cut. A value below 1 is ignored
+        /// </summary>
+        public int MaxValueSizePicture = 4096;
+
+        /// <summary>
         /// Max amount of custom (dev provided) segmentation in one event
         /// </summary>
         public int MaxSegmentationValues = 100;
@@ -118,6 +123,22 @@ namespace CountlySDK.CountlyCommon.Entities
         /// Maximum request queue size
         /// </summary>
         internal int RequestQueueMaxSize = 1000;
+
+        /// <summary>
+        /// Seconds a request waits for the server, 0 for the default of the platform
+        /// </summary>
+        internal int RequestTimeoutDuration = 0;
+
+        /// <summary>
+        /// Requests older than this many hours are dropped, 0 keeps every request
+        /// </summary>
+        internal int RequestDropAgeHours = 0;
+
+        /// <summary>
+        /// A warning for each value that a method of this class ignored. The init logs and counts them, as the log listener and
+        /// the health check work only from then on
+        /// </summary>
+        internal readonly List<string> ignoredValues = new List<string>();
         internal string TamperingProtectionSalt = null;
 
 
@@ -215,6 +236,39 @@ namespace CountlySDK.CountlyCommon.Entities
         public CountlyConfigBase SetMaxRequestQueueSize(int requestQueueMaxSize)
         {
             RequestQueueMaxSize = requestQueueMaxSize;
+            return this;
+        }
+
+        /// <summary>
+        /// Sets how long a request waits for the server. A request without an answer after this time counts as failed, and is
+        /// sent again later. The default is 60 seconds, and 100 seconds in the .NET Framework builds
+        /// </summary>
+        /// <param name="seconds">time in seconds; a value below 1 is ignored</param>
+        /// <returns>Config for the call chaining</returns>
+        public CountlyConfigBase SetRequestTimeoutDuration(int seconds)
+        {
+            if (seconds < 1) {
+                ignoredValues.Add("SetRequestTimeoutDuration, the time must be at least 1 second, ignoring [" + seconds + "]");
+            } else {
+                RequestTimeoutDuration = seconds;
+            }
+            return this;
+        }
+
+        /// <summary>
+        /// Drops a request that could not be sent for this many hours, instead of sending it. By default every request is kept.
+        /// The drop age of the SDK behavior settings wins over this value. Not used in backend mode, where the app gives the time
+        /// of the data
+        /// </summary>
+        /// <param name="hours">age in hours, 0 keeps every request; a value below 0 is ignored</param>
+        /// <returns>Config for the call chaining</returns>
+        public CountlyConfigBase SetRequestDropAgeHours(int hours)
+        {
+            if (hours < 0) {
+                ignoredValues.Add("SetRequestDropAgeHours, the age must be at least 0 hours, ignoring [" + hours + "]");
+            } else {
+                RequestDropAgeHours = hours;
+            }
             return this;
         }
 

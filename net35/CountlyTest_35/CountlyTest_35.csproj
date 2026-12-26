@@ -99,6 +99,9 @@
     <Compile Include="..\..\countlyCommon\TestingRelated\FlowControlTestCases.cs">
       <Link>FlowControlTestCases.cs</Link>
     </Compile>
+    <Compile Include="..\..\countlyCommon\TestingRelated\InitOptionsTests.cs">
+      <Link>InitOptionsTests.cs</Link>
+    </Compile>
     <Compile Include="..\..\countlyCommon\TestingRelated\ModuleBackendModeTests.cs">
       <Link>ModuleBackendModeTests.cs</Link>
     </Compile>
