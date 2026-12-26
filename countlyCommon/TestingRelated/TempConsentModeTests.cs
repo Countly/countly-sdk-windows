@@ -75,8 +75,9 @@ namespace TestProject_common
 
         [Fact]
         /// <summary>
-        /// Without the option, calls before the consent are ignored: only the location erase, the settings fetch and the health
-        /// check go out. Once the consent is given, the session of the app begins and everything is sent and stored as always.
+        /// Without the option, calls before the consent are ignored: only the consent state, the location erase, the settings fetch
+        /// and the health check go out. Once the consent is given, the session of the app begins and everything is sent and stored
+        /// as always.
         /// </summary>
         public void WithoutTheOption_RequestsAndFilesAreAsBefore()
         {
@@ -86,7 +87,7 @@ namespace TestProject_common
             Countly.RecordEvent("before_decision").Wait();
             Countly.RecordException("early_error", "at line 1").Wait();
             Settle();
-            Assert.Equal(new[] { "location" }, Queued());
+            Assert.Equal(new[] { "consent", "location" }, Queued());
             Assert.Equal(new[] { "hc", "sc" }, Direct());
 
             SkipArrived();
@@ -502,6 +503,54 @@ namespace TestProject_common
         }
 
         [Fact]
+        /// <summary>What is recorded before and after the consent is linked as if the consent had always been there.</summary>
+        public void GiveAllConsents_EventsAndViewsStayLinked()
+        {
+            Init();
+            Countly.Instance.RecordView("Home").Wait();
+            Countly.RecordEvent("before_decision").Wait();
+            Decide(true);
+            Countly.RecordEvent("after_decision").Wait();
+            Countly.Instance.RecordView("Shop").Wait();
+            Settle();
+
+            List<JObject> events = Events(Arrived());
+            Assert.Equal(new[] { "view Home", "before_decision", "after_decision", "view Home end", "view Shop" }, events.Select(EventName));
+            string home = (string)events[0]["id"];
+            Assert.NotEmpty(home);
+            Assert.Equal(home, (string)events[3]["id"]);
+            Assert.Equal(new[] { null, home, home, null, null }, events.Select(recorded => (string)recorded["cvid"]));
+            Assert.Equal(new[] { null, "", (string)events[1]["id"], null, null }, events.Select(recorded => (string)recorded["peid"]));
+            Assert.Equal(new[] { "", null, null, "", home }, events.Select(recorded => (string)recorded["pvid"]));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        /// <summary>The first event and the first view after a refusal, or of the next user, are not linked to the visit that was deleted.</summary>
+        public void DeletedVisit_LaterEventsAreNotLinkedToIt(bool anotherUser)
+        {
+            Init();
+            Visit();
+            if (anotherUser) {
+                Countly.Instance.ChangeDeviceId(NEXT_USER).Wait();
+            } else {
+                Decide(false);
+            }
+            Decide(true);
+            SkipArrived();
+
+            Countly.RecordEvent("at_the_door").Wait();
+            Countly.Instance.RecordView("Shop").Wait();
+            Settle();
+            List<JObject> events = Events(Arrived());
+            Assert.Equal(new[] { "at_the_door", "view Shop" }, events.Select(EventName));
+            Assert.Equal("", (string)events[0]["peid"]);
+            Assert.Equal("", (string)events[0]["cvid"]);
+            Assert.Equal("", (string)events[1]["pvid"]);
+        }
+
+        [Fact]
         /// <summary>The events of two sessions before the consent arrive between the begin and the end of their own session.</summary>
         public void GiveAllConsents_EventsStayInTheirSession()
         {
@@ -645,13 +694,14 @@ namespace TestProject_common
         [MemberData(nameof(CallsToInterrupt))]
         /// <summary>
         /// When another user comes in the middle of a call that records, what the call was about to record belongs to the user before
-        /// and is deleted too. Only the session and the view of the next user are sent.
+        /// and is deleted too. Only the session, the view and the event of the next user are sent, and they are not linked to that call.
         /// </summary>
         public void ChangeDeviceId_WithoutMerge_WhileACallRuns_NothingOfTheCallIsSent(string call, string lineInTheMiddle)
         {
             Init();
             CallAndInterrupt(call, lineInTheMiddle, () => Countly.Instance.ChangeDeviceId(NEXT_USER).Wait());
             Countly.Instance.RecordView("Shop").Wait();
+            Countly.RecordEvent("later_event").Wait();
             Countly.RecordException("later_error").Wait();
             Settle();
             AssertNothingArrived();
@@ -659,7 +709,10 @@ namespace TestProject_common
             Decide(true);
             string[] begin = call == "session end" ? new string[0] : new[] { "begin" };
             Assert.Equal(begin.Concat(new[] { "events", "crash", "consent" }), Queued());
-            Assert.Equal(new[] { "view Shop" }, EventNames());
+            List<JObject> events = Events(Arrived());
+            Assert.Equal(new[] { "view Shop", "later_event" }, events.Select(EventName));
+            Assert.Equal("", (string)events[0]["pvid"]);
+            Assert.Equal("", (string)events[1]["peid"]);
             Assert.DoesNotContain(Arrived(), request => request.Body.Contains("xxx"));
             Assert.All(Arrived(), request => Assert.Equal(NEXT_USER, request.Params["device_id"]));
         }
@@ -964,7 +1017,10 @@ namespace TestProject_common
         }
 
         [Fact]
-        /// <summary>After the consent, the call that removes it is the normal consent change: the session ends and recording stops.</summary>
+        /// <summary>
+        /// After the consent, the call that removes it is the normal consent change: the session ends, the location is erased and
+        /// recording stops.
+        /// </summary>
         public void RemoveAllConsents_AfterTheConsent_IsTheNormalConsentChange()
         {
             Init();
@@ -976,7 +1032,7 @@ namespace TestProject_common
             Decide(false);
             Countly.RecordEvent("after_removal").Wait();
             Settle();
-            Assert.Equal(new[] { "consent", "end" }, Queued());
+            Assert.Equal(new[] { "consent", "end", "location" }, Queued());
             AssertConsentState(false);
             Assert.Empty(Direct());
         }
@@ -2661,7 +2717,7 @@ namespace TestProject_common
         private static string EventName(JObject recorded)
         {
             string key = (string)recorded["key"];
-            return key == "[CLY]_view" ? "view " + recorded["segmentation"]["name"] + (recorded["segmentation"]["dur"] == null ? "" : " end") : key;
+            return key == "[CLY]_view" ? "view " + recorded["segmentation"]["name"] + (recorded["segmentation"]["visit"] == null ? " end" : "") : key;
         }
 
         /// <summary>When a request was built, by its own timestamp</summary>

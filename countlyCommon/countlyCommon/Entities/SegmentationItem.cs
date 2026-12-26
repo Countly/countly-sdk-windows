@@ -45,6 +45,12 @@ namespace CountlySDK
         public string Value { get; set; }
 
         /// <summary>
+        /// Whether the value is JSON, for a number, a boolean or a list, and not text
+        /// </summary>
+        [DataMemberAttribute]
+        internal bool IsJson { get; set; }
+
+        /// <summary>
         /// Creates object with provided values
         /// </summary>
         /// <param name="Key">Segmentation key</param>
@@ -53,6 +59,17 @@ namespace CountlySDK
         {
             this.Key = Key;
             this.Value = Value;
+        }
+
+        /// <summary>
+        /// Creates an item whose value can be JSON
+        /// </summary>
+        /// <param name="key">Segmentation key</param>
+        /// <param name="value">text, or the JSON of a number, a boolean or a list</param>
+        /// <param name="isJson">whether the value is JSON</param>
+        internal SegmentationItem(string key, string value, bool isJson) : this(key, value)
+        {
+            IsJson = isJson;
         }
 
         /// <summary>
@@ -76,7 +93,7 @@ namespace CountlySDK
                 if (!Value.Equals(other.Value)) { return Value.CompareTo(other.Value); }
             }
 
-            return 0;
+            return IsJson.CompareTo(other.IsJson);
         }
     }
 }

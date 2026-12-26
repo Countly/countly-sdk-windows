@@ -371,6 +371,11 @@ namespace CountlySDK.CountlyCommon
             //report the duration of current view
             reportViewDuration();
 
+            //the server has to get what was recorded in the session while the session still runs
+            lock (sync) {
+                KeepOwnerOfRecordedData();
+            }
+
             double elapsedTime = DateTime.Now.Subtract(lastSessionUpdateTime).TotalSeconds;
 
 
@@ -1028,9 +1033,10 @@ namespace CountlySDK.CountlyCommon
 
         /// <summary>
         /// Records an event and tells the content module about it, by the given trigger, or by its key
-        /// when none is given. The visit is 'currentVisit' from before the caller read something of the user, else null.
+        /// when none is given. The visit is 'currentVisit' from before the caller read something of the user, else null. The two
+        /// events of a view come with the ID of the view and of the view before it.
         /// </summary>
-        internal async Task<bool> RecordEventWithTrigger(string Key, int Count, double? Sum, double? Duration, Segmentation Segmentation, ContentTrigger trigger, int? visit = null)
+        internal async Task<bool> RecordEventWithTrigger(string Key, int Count, double? Sum, double? Duration, Segmentation Segmentation, ContentTrigger trigger, int? visit = null, string viewId = null, string previousViewId = null)
         {
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'RecordEventInternal'");
             if (moduleServerConfig != null && !moduleServerConfig.GetTrackingEnabled()) {
@@ -1061,6 +1067,12 @@ namespace CountlySDK.CountlyCommon
                 if (visit != currentVisit) {
                     return true;
                 }
+                if (viewId == null) {
+                    LinkEvent(cEvent);
+                } else {
+                    cEvent.Id = viewId;
+                    cEvent.PreviousViewId = previousViewId;
+                }
                 if (ConsentIsUndecided) {
                     heldEvents.Add(cEvent);
                     // 15 events per request, as 'UploadEvents' sends them
@@ -1084,6 +1096,30 @@ namespace CountlySDK.CountlyCommon
             }
 
             return saveSuccess;
+        }
+
+        /// <summary>
+        /// Gives an event its ID and links it to the current view. An event of the app is also linked to the one it recorded
+        /// before. Called with sync held.
+        /// </summary>
+        private void LinkEvent(CountlyEvent recordedEvent)
+        {
+            recordedEvent.Id = Guid.NewGuid().ToString();
+            recordedEvent.CurrentViewId = currentViewId;
+            if (!IsReservedEventKey(recordedEvent.Key)) {
+                recordedEvent.PreviousEventId = previousEventId;
+                previousEventId = recordedEvent.Id;
+            }
+        }
+
+        /// <summary>
+        /// Forgets the last event and the current view, so that what is recorded next is not linked to them. The running view
+        /// keeps its ID for its end. Called with sync held.
+        /// </summary>
+        private void ForgetEventLinks()
+        {
+            previousEventId = "";
+            currentViewId = "";
         }
 
         /// <summary>
@@ -1621,10 +1657,10 @@ namespace CountlySDK.CountlyCommon
                 UserDetails.Username = UtilityHelper.TrimValue("Username", UserDetails.Username, Configuration.MaxValueSize);
                 UserDetails.Organization = UtilityHelper.TrimValue("Organization", UserDetails.Organization, Configuration.MaxValueSize);
 
-                UserDetails._custom = UtilityHelper.FixSegmentKeysAndValues(UserDetails._custom, Configuration.MaxKeyLength, Configuration.MaxValueSize);
+                UserDetails.Custom = UtilityHelper.FixSegmentKeysAndValues(UserDetails.Custom, Configuration.MaxKeyLength, Configuration.MaxValueSize);
 
                 if (moduleServerConfig != null) {
-                    UserDetails._custom = moduleServerConfig.FilterUserProperties(UserDetails._custom);
+                    UserDetails.Custom = moduleServerConfig.FilterUserProperties(UserDetails.Custom);
                 }
 
                 UserDetails.isNotificationEnabled = true;
@@ -1880,6 +1916,7 @@ namespace CountlySDK.CountlyCommon
                 lastView = null;
                 lastViewStart = 0;
                 firstView = true;
+                ForgetEventLinks();
 
                 // modules
                 moduleBackendMode = null;
@@ -2420,9 +2457,7 @@ namespace CountlySDK.CountlyCommon
                     await AnswerConsent(answerDuringInit.Value);
                 }
             }
-            if (config.givenConsent != null) {
-                await SetConsentInternal(config.givenConsent, ConsentChangedAction.Initialization);
-            }
+            await SetInitialConsent();
 
             moduleRemoteConfig = new ModuleRemoteConfig(requestHelper, () => ServerUrl, Configuration.enableABTestingAutoEnroll);
             moduleFeedback = new ModuleFeedback(requestHelper, () => ServerUrl);
@@ -2483,9 +2518,9 @@ namespace CountlySDK.CountlyCommon
                 await moduleServerConfig.FetchServerConfig();
                 bool consentWasRequired = consentRequired;
                 consentRequired = Configuration.consentRequired;
-                if (consentRequired && !consentWasRequired && Configuration.givenConsent != null) {
+                if (consentRequired && !consentWasRequired) {
                     //the settings require consent from now on, so the consent of the config counts, as it does at the next start
-                    await SetConsentInternal(Configuration.givenConsent, ConsentChangedAction.Initialization);
+                    await SetInitialConsent();
                 }
                 TryAutoEnterContentZone();
             }
@@ -2769,6 +2804,7 @@ namespace CountlySDK.CountlyCommon
                     Task idStored;
                     lock (sync) {
                         KeepOwnerOfRecordedData();
+                        ForgetEventLinks();
                         idStored = DeviceData.SetPreferredDeviceIdMethod(DeviceIdMethodInternal.developerSupplied, newDeviceId);
                         if (TempConsentMode) {
                             // the answer was the one of the user before, and the settings can require the consent since then
@@ -2909,6 +2945,7 @@ namespace CountlySDK.CountlyCommon
                 await QueueDataOfCurrentUser();
                 lock (sync) {
                     KeepOwnerOfRecordedData();
+                    ForgetEventLinks();
                     AppKey = appKey;
                 }
             } finally {
@@ -3206,13 +3243,13 @@ namespace CountlySDK.CountlyCommon
         }
 
         /// <summary>
-        /// Brings a server or app that is new to this device up to date: sends the consent state while consent is required,
-        /// fetches the SDK behavior settings and downloads the remote config values when automatic download triggers are enabled
+        /// Brings a server or app that is new to this device up to date: sends the consent state while consent is required and not
+        /// undecided, fetches the SDK behavior settings and downloads the remote config values when automatic download triggers are
+        /// enabled
         /// </summary>
         private async Task SendCatchUpRequests()
         {
-            // the consent request needs at least one consent entry
-            if (consentRequired && !Configuration.backendMode && givenConsent.Count > 0) {
+            if (consentRequired && !Configuration.backendMode && !ConsentIsUndecided) {
                 await SendConsentChanges(givenConsent);
             }
 
@@ -3384,9 +3421,9 @@ namespace CountlySDK.CountlyCommon
         }
 
         /// <summary>
-        /// Deletes what waits for the answer of the user and what the SDK keeps about the session, the views, the timed events and the
-        /// pending custom property modifiers. Called with sync held, after the consent is refused or the device ID has changed: a
-        /// call that finds the new 'currentVisit' must find that too.
+        /// Deletes what waits for the answer of the user and what the SDK keeps about the session, the views, the last and the timed
+        /// events and the pending custom property modifiers. Called with sync held, after the consent is refused or the device ID has
+        /// changed: a call that finds the new 'currentVisit' must find that too.
         /// </summary>
         private void DeleteHeldData()
         {
@@ -3396,6 +3433,7 @@ namespace CountlySDK.CountlyCommon
             lastView = null;
             lastViewStart = 0;
             firstView = true;
+            ForgetEventLinks();
             TimedEvents.Clear();
             CrashBreadcrumbs.Clear();
             currentVisit++;
@@ -3469,6 +3507,17 @@ namespace CountlySDK.CountlyCommon
             await SetConsentInternal(removedConsent, ConsentChangedAction.DeviceIDChangedNotMerged);
         }
 
+        /// <summary>
+        /// Takes over the consent of the config, which can give none, and tells the server the state of every feature. With
+        /// "EnableTempConsentMode" and no consent in the config, the server is told with the answer of the user.
+        /// </summary>
+        private async Task SetInitialConsent()
+        {
+            if (Configuration.givenConsent != null || !TempConsentMode) {
+                await SetConsentInternal(Configuration.givenConsent ?? new Dictionary<ConsentFeatures, bool>(), ConsentChangedAction.Initialization);
+            }
+        }
+
         internal async Task SetConsentInternal(Dictionary<ConsentFeatures, bool> consentChanges, ConsentChangedAction action = ConsentChangedAction.ConsentUpdated)
         {
             UtilityHelper.CountlyLogging("[CountlyBase] Calling 'SetConsentInternal'");
@@ -3512,7 +3561,9 @@ namespace CountlySDK.CountlyCommon
                 }
             }
 
-            if (valuesToUpdate.Count > 0) {
+            //the server also has to know the state when the app gives no consent, but in backend mode there is no user to tell it about
+            bool sendInitialState = action == ConsentChangedAction.Initialization && !Configuration.backendMode;
+            if (valuesToUpdate.Count > 0 || sendInitialState) {
                 //send request of the consent changes
                 bool sendChanges = action == ConsentChangedAction.ConsentUpdated || action == ConsentChangedAction.Initialization;
                 if (sendChanges) {
@@ -3555,7 +3606,7 @@ namespace CountlySDK.CountlyCommon
                         CancelAllTimedEvents();
                         break;
                     case ConsentFeatures.Location:
-                        if (!isGiven && action == ConsentChangedAction.ConsentUpdated) { await DisableLocation(); }
+                        if (!isGiven && action == ConsentChangedAction.ConsentUpdated) { await SendRequestWithEmptyLocation(); }
                         break;
                     case ConsentFeatures.Sessions:
                         if (isGiven && action == ConsentChangedAction.ConsentUpdated) {
@@ -3621,6 +3672,12 @@ namespace CountlySDK.CountlyCommon
         private long lastViewStart = 0;
         // the name the app passed for the last view, which the content triggers match
         private string lastViewAsGiven;
+        // IDs that the end of the running view is sent with
+        private string lastViewId;
+        private string idBeforeLastView;
+        // IDs that what is recorded next is linked to
+        private string currentViewId = "";
+        private string previousEventId = "";
         private bool firstView = true;
         private const string NPS_EVENT_KEY = "[CLY]_nps";
         private const string VIEW_EVENT_KEY = "[CLY]_view";
@@ -3687,6 +3744,8 @@ namespace CountlySDK.CountlyCommon
             Segmentation segm = CreateCustomViewSegmentation(segmentation);
             reportViewDuration();
             bool isFirstView;
+            string viewId = Guid.NewGuid().ToString();
+            string previousViewId;
             lock (sync) {
                 if (visit != currentVisit) {
                     return false;
@@ -3696,6 +3755,10 @@ namespace CountlySDK.CountlyCommon
                 lastViewStart = timeHelper.GetUniqueUnixTime();
                 isFirstView = firstView;
                 firstView = false;
+                previousViewId = currentViewId;
+                currentViewId = viewId;
+                lastViewId = viewId;
+                idBeforeLastView = previousViewId;
             }
             segm.Add("name", viewName);
             segm.Add("visit", "1");
@@ -3704,7 +3767,7 @@ namespace CountlySDK.CountlyCommon
             if (isFirstView) {
                 segm.Add("start", "1");
             }
-            return await RecordEventWithTrigger(VIEW_EVENT_KEY, 1, null, null, segm, ContentTrigger.View(viewNameAsGiven, false), visit);
+            return await RecordEventWithTrigger(VIEW_EVENT_KEY, 1, null, null, segm, ContentTrigger.View(viewNameAsGiven, false), visit, viewId, previousViewId);
         }
 
         /// <summary>
@@ -3726,7 +3789,7 @@ namespace CountlySDK.CountlyCommon
                     UtilityHelper.CountlyLogging("[CountlyBase] RecordView, segmentation key [" + item.Key + "] is reserved and will be ignored", LogLevel.WARNING);
                     ModuleHealthCheck.Track("w700", "views");
                 } else {
-                    custom.Add(item.Key, item.Value);
+                    custom.Add(item.Key, item.Value, item.IsJson);
                 }
             }
 
@@ -3742,6 +3805,8 @@ namespace CountlySDK.CountlyCommon
             string endedView = lastView;
             string endedViewAsGiven = lastViewAsGiven;
             long endedViewStart = lastViewStart;
+            string endedViewId = lastViewId;
+            string idBeforeEndedView = idBeforeLastView;
             //forgotten before the upload: while it runs, the next view can start and another call can end the view again
             lastView = null;
             lastViewStart = 0;
@@ -3767,10 +3832,9 @@ namespace CountlySDK.CountlyCommon
                 long timestampSeconds = (timeHelper.GetUniqueUnixTime() - endedViewStart) / 1000;
                 Segmentation segm = new Segmentation();
                 segm.Add("name", endedView);
-                segm.Add("dur", "" + timestampSeconds);
                 segm.Add("segment", "Windows");
 
-                await RecordEventWithTrigger(VIEW_EVENT_KEY, 1, null, null, segm, ContentTrigger.View(endedViewAsGiven ?? endedView, true), visit);
+                await RecordEventWithTrigger(VIEW_EVENT_KEY, 1, null, timestampSeconds, segm, ContentTrigger.View(endedViewAsGiven ?? endedView, true), visit, endedViewId, idBeforeEndedView);
             }
         }
 

@@ -111,7 +111,12 @@
       "events": [
         {
           "count": 1,
+          "cvid": "<masked>",
+          "dow": "<masked>",
+          "hour": "<masked>",
+          "id": "<masked>",
           "key": "after_merge",
+          "peid": "<masked>",
           "timestamp": "<masked>"
         }
       ],
@@ -192,7 +197,12 @@
       "events": [
         {
           "count": 1,
+          "cvid": "<masked>",
+          "dow": "<masked>",
+          "hour": "<masked>",
+          "id": "<masked>",
           "key": "after_new_id",
+          "peid": "<masked>",
           "timestamp": "<masked>"
         }
       ],

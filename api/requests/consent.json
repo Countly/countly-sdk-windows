@@ -1,5 +1,34 @@
 [
   {
+    "path": "/i",
+    "params": {
+      "app_key": "parity-app-key",
+      "av": "<masked>",
+      "consent": {
+        "content": false,
+        "crashes": false,
+        "events": false,
+        "feedback": false,
+        "location": false,
+        "push": false,
+        "remote-config": false,
+        "sessions": false,
+        "star-rating": false,
+        "users": false,
+        "views": false
+      },
+      "device_id": "parity-device-001",
+      "dow": "<masked>",
+      "hour": "<masked>",
+      "rr": "<masked>",
+      "sdk_name": "csharp-netstd",
+      "sdk_version": "<masked>",
+      "t": "0",
+      "timestamp": "<masked>",
+      "tz": "<masked>"
+    }
+  },
+  {
     "path": "/o/sdk",
     "params": {
       "app_key": "parity-app-key",
@@ -124,7 +153,12 @@
       "events": [
         {
           "count": 1,
+          "cvid": "<masked>",
+          "dow": "<masked>",
+          "hour": "<masked>",
+          "id": "<masked>",
           "key": "consented",
+          "peid": "<masked>",
           "timestamp": "<masked>"
         }
       ],

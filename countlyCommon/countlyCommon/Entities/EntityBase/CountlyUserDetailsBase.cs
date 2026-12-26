@@ -23,6 +23,7 @@ THE SOFTWARE.
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.Serialization;
 using System.Threading.Tasks;
 using CountlySDK.Entities;
@@ -256,6 +257,27 @@ namespace CountlySDK.CountlyCommon.Entities.EntityBase
         /// Custom data ready for json serializer
         /// </summary>
         [JsonProperty("custom")]
+        internal JObject CustomJson
+        {
+            get {
+                return Custom?.ToJson();
+            }
+            set {
+                Custom = new CustomInfo();
+
+                if (value != null) {
+                    foreach (JProperty property in value.Properties()) {
+                        bool isText = property.Value.Type == JTokenType.String || property.Value.Type == JTokenType.Null;
+                        Custom.Add(property.Name, isText ? (string)property.Value : property.Value.ToString(Formatting.None), !isText);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Custom data as the XML storage keeps it, every value as text
+        /// </summary>
+        [JsonIgnore]
         [DataMemberAttribute]
         internal Dictionary<string, string> _custom
         {
@@ -268,6 +290,26 @@ namespace CountlySDK.CountlyCommon.Entities.EntityBase
                 if (value != null) {
                     foreach (var a in value) {
                         Custom.Add(a.Key, a.Value);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// The custom data that is a number or a boolean, for the XML storage, which reads it after '_custom'. Null when there is none
+        /// </summary>
+        [JsonIgnore]
+        [DataMemberAttribute(EmitDefaultValue = false)]
+        internal Dictionary<string, string> _customTyped
+        {
+            get {
+                Dictionary<string, string> typed = Custom?.CopyItems().Where(item => item.IsJson).ToDictionary(item => item.Name, item => item.Value);
+                return typed != null && typed.Count > 0 ? typed : null;
+            }
+            set {
+                if (value != null) {
+                    foreach (KeyValuePair<string, string> item in value) {
+                        Custom.Add(item.Key, item.Value, true);
                     }
                 }
             }

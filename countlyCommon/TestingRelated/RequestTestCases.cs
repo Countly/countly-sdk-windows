@@ -42,7 +42,7 @@ namespace TestProject_common
             Countly.Halt();
             TestHelper.CleanDataFiles();
             Countly.Instance.deferUpload = true;
-            timeInstantForRequest = TimeInstant.Get(timestampForRequest);
+            timeInstantForRequest = TimeInstant.Get(timestampForRequest, TimeZoneInfo.Utc);
 
             testRequestHelperInterface = new TestRequestHelperInterface(timeInstantForRequest);
         }

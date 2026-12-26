@@ -108,6 +108,8 @@ namespace CountlyTestAot
             Segmentation segmentation = new Segmentation();
             segmentation.Add("source", "aot");
             segmentation.Add("purchased_at", PurchasedAt);
+            segmentation.Add("level", 3);
+            segmentation.Add("tags", new[] { "new", PurchasedAt });
             await Countly.RecordEvent("aot_event", 3, 4.5, 1.5, segmentation);
 
             Countly.Instance.StartEvent("aot_timed");
@@ -156,6 +158,9 @@ namespace CountlyTestAot
                 JObject customEvent = WaitForEvent(server, "aot_event");
                 Check("events", "event key, count, sum, dur", customEvent != null && (int)customEvent["count"] == 3 && (double)customEvent["sum"] == 4.5 && (double)customEvent["dur"] == 1.5, customEvent?.ToString());
                 Check("events", "event segmentation, date-like values unchanged", customEvent != null && (string)customEvent["segmentation"]?["source"] == "aot" && (string)customEvent["segmentation"]?["purchased_at"] == PurchasedAt, customEvent?.ToString());
+
+                JToken tags = customEvent?["segmentation"]?["tags"];
+                Check("events", "numbers and lists in the segmentation keep their type", customEvent?["segmentation"]?["level"]?.Type == JTokenType.Integer && tags?.Type == JTokenType.Array && (string)tags[1] == PurchasedAt, customEvent?.ToString());
 
                 JObject timed = WaitForEvent(server, "aot_timed");
                 Check("timed events", "timed event has a duration", timed != null && (double?)timed["dur"] >= 1, timed?.ToString());

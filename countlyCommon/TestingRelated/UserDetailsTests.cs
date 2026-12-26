@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Web;
 using CountlySDK;
+using CountlySDK.CountlyCommon.Helpers;
 using CountlySDK.Entities;
 using CountlySDK.Helpers;
 using Newtonsoft.Json.Linq;
@@ -482,6 +483,58 @@ namespace TestProject_common
                 Countly.UserDetails.Increment("visits");
                 Assert.Equal(TestHelper.DictS("hair", "black", "signup", "2026-10-26T10:00:00.000+05:30"), Countly.UserDetails.Custom.ToDictionary());
             }, TestHelper.Dict("hair", "black", "signup", "2026-10-26T10:00:00.000+05:30", "visits", TestHelper.Dict("$inc", 1)));
+        }
+
+        [Fact]
+        /// <summary>
+        /// Numbers and booleans are sent with their type, next to modifiers, and text stays text. Limits cut only names and text.
+        /// </summary>
+        public void CustomProperties_AreSentWithTheirType()
+        {
+            ValidateSingleModifierRequest(cc => { cc.MaxKeyLength = 6; cc.MaxValueSize = 3; }, () => {
+                Countly.UserDetails.Custom.Add("text", "12345");
+                Countly.UserDetails.Custom.Add("a_number", 12345);
+                Countly.UserDetails.Custom.Add("large", long.MaxValue);
+                Countly.UserDetails.Custom.Add("height", 1.755);
+                Countly.UserDetails.Custom.Add("yes", true);
+                Countly.UserDetails.Custom.Add("no", false);
+                Countly.UserDetails.Increment("visits");
+            }, TestHelper.Dict("text", "123", "a_numb", 12345, "large", long.MaxValue, "height", 1.755, "yes", true, "no", false, "visits", TestHelper.Dict("$inc", 1)));
+        }
+
+        [Fact]
+        /// <summary>
+        /// A later value replaces the one with the same name, whatever its type is, and a number that is not finite is ignored
+        /// </summary>
+        public void CustomProperties_AreReplacedWithTheirType()
+        {
+            CustomInfo custom = new CustomInfo();
+            custom.Add("a", "1");
+            custom.Add("a", 1);
+            custom.Add("b", 2.5);
+            custom.Add("b", "2.5");
+            custom.Add("c", true);
+            custom.Add("c", (string)null);
+            custom.Add("d", double.NaN);
+            custom.Add("e", double.NegativeInfinity);
+
+            Assert.Equal("{\"a\":1,\"b\":\"2.5\"}", RequestHelper.Json(custom.ToJson()));
+            Assert.Equal("1", custom["a"]);
+        }
+
+        [Fact]
+        /// <summary>
+        /// Properties that are not sent yet keep their type over a restart
+        /// </summary>
+        public void CustomProperties_AreStoredWithTheirType()
+        {
+            CountlyUserDetails details = new CountlyUserDetails();
+            details.Custom.Add("text", "5");
+            details.Custom.Add("number", 5);
+            details.Custom.Add("yes", true);
+
+            string stored = TestHelper.DCSSerialize(details);
+            Assert.Equal("{\"custom\":{\"text\":\"5\",\"number\":5,\"yes\":true}}", RequestHelper.Json(TestHelper.DCSDeserialize<CountlyUserDetails>(stored)));
         }
 
         [Fact]
