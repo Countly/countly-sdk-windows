@@ -355,5 +355,29 @@ namespace TestProject_common
             Assert.False(consentObj.GetValue("remote-config").ToObject<bool>());
             Assert.False(consentObj.GetValue("content").ToObject<bool>());
         }
+
+        /// <summary>
+        /// Case: One consent is removed after it was given.
+        /// Result: The new consent state is sent, and for "location" also the request that erases the location.
+        /// </summary>
+        [Theory]
+        [InlineData(ConsentFeatures.Location, 1)]
+        [InlineData(ConsentFeatures.Events, 0)]
+        public void RemoveConsent_ErasesTheLocationWithItsConsent(ConsentFeatures feature, int expectedErases)
+        {
+            CountlyConfig cc = TestHelper.CreateConfig();
+            cc.consentRequired = true;
+            cc.givenConsent = new Dictionary<ConsentFeatures, bool> { { ConsentFeatures.Location, true }, { ConsentFeatures.Events, true } };
+            Countly.Instance.Init(cc).Wait();
+            Countly.Instance.deferUpload = true;
+            Countly.Instance.StoredRequests.Clear();
+
+            Countly.Instance.SetConsent(new Dictionary<ConsentFeatures, bool> { { feature, false } }).Wait();
+
+            List<NameValueCollection> requests = Countly.Instance.StoredRequests.Select(request => HttpUtility.ParseQueryString(request.Request)).ToList();
+            Assert.Equal(1 + expectedErases, requests.Count);
+            Assert.NotNull(requests[0].Get("consent"));
+            Assert.Equal(expectedErases, requests.Count(request => request.Get("location") == string.Empty));
+        }
     }
 }

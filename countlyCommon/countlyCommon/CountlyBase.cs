@@ -3140,7 +3140,7 @@ namespace CountlySDK.CountlyCommon
                         CancelAllTimedEvents();
                         break;
                     case ConsentFeatures.Location:
-                        if (!isGiven && action == ConsentChangedAction.ConsentUpdated) { await DisableLocation(); }
+                        if (!isGiven && action == ConsentChangedAction.ConsentUpdated) { await SendRequestWithEmptyLocation(); }
                         break;
                     case ConsentFeatures.Sessions:
                         if (isGiven && action == ConsentChangedAction.ConsentUpdated) {
