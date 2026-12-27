@@ -213,7 +213,7 @@ namespace TestProject_common
             for (int a = 0; a < threadIterations; a++) {
                 String deviceId = "SDSDSD" + rnd.Next();
 
-                Countly.Instance.ChangeDeviceId(deviceId, a % 2 == 1);
+                Countly.Instance.ChangeDeviceId(deviceId, a % 2 != 0);
 
                 Thread.Sleep(rnd.Next(threadWaitStart, threadWaitEnd));
             }
