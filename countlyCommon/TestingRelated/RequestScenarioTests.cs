@@ -150,6 +150,7 @@ namespace TestProject_common
                 await Countly.Instance.RecordView("Home");
                 Countly.Instance.StartEvent("timed");
                 await Settle(server);
+                Countly.AddBreadCrumb("step of the old user");
                 Countly.UserDetails.Custom.Add("color", "red");
                 await HoldingUploads(async () => await Countly.Instance.ChangeDeviceId("parity-device-002", false));
                 await Countly.Instance.EndEvent("timed");
@@ -157,6 +158,7 @@ namespace TestProject_common
                 Countly.UserDetails.Custom.Add("size", 1);
                 Countly.UserDetails.Save();
                 await QueuedUserDetails();
+                await Countly.RecordException("of the new user", "of the new user\n  at the scenario", null, false);
                 await Countly.Instance.SessionEnd();
             });
         }
