@@ -228,6 +228,7 @@ namespace CountlySDK.CountlyCommon
         /// </summary>
         internal void InitializeServerConfig(CountlyConfigBase config)
         {
+            currentDropOldRequestTime = config.backendMode ? 0 : config.RequestDropAgeHours;
             updatesDisabled = config.sdkBehaviorSettingsUpdatesDisabled;
             autoContentTriggersDisabled = config.autoContentTriggersDisabled;
             providedConfig = Sanitize(ExtractConfigObject(config.providedSdkBehaviorSettings));

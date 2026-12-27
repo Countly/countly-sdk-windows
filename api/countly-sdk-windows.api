@@ -105,6 +105,7 @@ CountlySDK.CountlyCommon.CountlyBase.RecordException(string) method Task<bool> s
 CountlySDK.CountlyCommon.CountlyBase.RecordException(string, string = ...) method Task<bool> static
 CountlySDK.CountlyCommon.CountlyBase.RecordException(string, string, Dictionary<string, string>) method Task<bool> static
 CountlySDK.CountlyCommon.CountlyBase.RecordException(string, string, Dictionary<string, string>, bool) method Task<bool> static
+CountlySDK.CountlyCommon.CountlyBase.RecordMetrics(IDictionary<string, string> = ...) method Task
 CountlySDK.CountlyCommon.CountlyBase.RecordUnhandledException(string, string) method Task<bool> protected
 CountlySDK.CountlyCommon.CountlyBase.RecordView(string) method Task<bool>
 CountlySDK.CountlyCommon.CountlyBase.RecordView(string, Segmentation) method Task<bool>
@@ -161,6 +162,7 @@ CountlySDK.CountlyCommon.Entities.CountlyConfigBase.MaxSegmentationValues field 
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.MaxStackTraceLineLength field int
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.MaxStackTraceLinesPerThread field int
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.MaxValueSize field int
+CountlySDK.CountlyCommon.Entities.CountlyConfigBase.MaxValueSizePicture property int { get; set; }
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.SetBackendModeAppEQSizeToSend(int) method CountlyConfigBase
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.SetBackendModeServerEQSizeToSend(int) method CountlyConfigBase
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.SetEventQueueSizeToSend(int) method CountlyConfigBase
@@ -169,6 +171,8 @@ CountlySDK.CountlyCommon.Entities.CountlyConfigBase.SetLogListener(System.Action
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.SetMaxRequestQueueSize(int) method CountlyConfigBase
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.SetMetricOverride(IDictionary<string, string>) method CountlyConfigBase
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.SetParamaterTamperingProtectionSalt(string) method CountlyConfigBase
+CountlySDK.CountlyCommon.Entities.CountlyConfigBase.SetRequestDropAgeHours(int) method CountlyConfigBase
+CountlySDK.CountlyCommon.Entities.CountlyConfigBase.SetRequestTimeoutDuration(int) method CountlyConfigBase
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.SetSDKBehaviorSettings(string) method CountlyConfigBase
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.appKey field string
 CountlySDK.CountlyCommon.Entities.CountlyConfigBase.appVersion field string

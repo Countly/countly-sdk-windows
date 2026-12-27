@@ -20,6 +20,8 @@ namespace CountlySDK.CountlyCommon.Server
         internal const string sdkEndpoint = "/i";
         internal string tamperingProtectionSalt = null;
         internal IDictionary<string, string> customNetworkRequestHeaders = null;
+        // seconds a request waits for the server, 0 for the default of the platform
+        internal int requestTimeoutDuration;
         internal const int requestCompressionMinBytes = 1024;
         // the server refuses a compressed body that is larger than this once decoded
         internal const int requestCompressionMaxBytes = 1024 * 1024;

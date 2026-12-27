@@ -1649,7 +1649,7 @@ namespace CountlySDK.CountlyCommon
                 UserDetails.isChanged = !undecided;
                 UserDetails.isNotificationEnabled = false;
 
-                UserDetails.Picture = UtilityHelper.TrimUrl(UserDetails.Picture);
+                UserDetails.Picture = UtilityHelper.TrimUrl(UserDetails.Picture, Configuration.MaxValueSizePicture);
                 UserDetails.Name = UtilityHelper.TrimValue("Name", UserDetails.Name, Configuration.MaxValueSize);
                 UserDetails.Email = UtilityHelper.TrimValue("Email", UserDetails.Email, Configuration.MaxValueSize);
                 UserDetails.Phone = UtilityHelper.TrimValue("Phone", UserDetails.Phone, Configuration.MaxValueSize);
@@ -2200,7 +2200,7 @@ namespace CountlySDK.CountlyCommon
         }
 
         /// <summary>
-        /// Drops queued requests older than the server-configured 'dort' limit (in hours).
+        /// Drops queued requests older than the 'dort' limit of the server settings or the one of the config (in hours).
         /// The request age is read from its embedded 'timestamp' parameter; 0 disables the feature.
         /// </summary>
         private void RemoveTooOldRequests()
@@ -2378,11 +2378,22 @@ namespace CountlySDK.CountlyCommon
                 ModuleHealthCheck.Track("w121");
             }
 
+            if (config.MaxValueSizePicture < 1) {
+                config.ignoredValues.Add("MaxValueSizePicture, the length must be at least 1, using 4096 instead of [" + config.MaxValueSizePicture + "]");
+                config.MaxValueSizePicture = 4096;
+            }
+            foreach (string warning in config.ignoredValues) {
+                UtilityHelper.CountlyLogging("[CountlyBase] InitBase, " + warning, LogLevel.WARNING);
+                ModuleHealthCheck.Track("w121");
+            }
+            config.ignoredValues.Clear();
+
             timeHelper = new TimeHelper();
             IRequestHelperImpl exposed = new IRequestHelperImpl(this);
             requestHelper = new RequestHelper(exposed);
             Api.Instance.customNetworkRequestHeaders = config.CustomNetworkRequestHeaders;
             Api.Instance.tamperingProtectionSalt = config.TamperingProtectionSalt;
+            Api.Instance.requestTimeoutDuration = config.RequestTimeoutDuration;
             Api.Instance.ResetRequestCompression(config.requestCompressionEnabled);
 
             //remove last backslash
@@ -2882,6 +2893,35 @@ namespace CountlySDK.CountlyCommon
             UtilityHelper.CountlyLogging("[CountlyBase] SetId, newDeviceId: [" + newDeviceId + "], withMerge: [" + withMerge.ToString() + "]");
 
             await ChangeDeviceId(newDeviceId, withMerge);
+        }
+
+        /// <summary>
+        /// Sends the device metrics without a session, for example after an update of the app, so that the profile of the user
+        /// and the metric reports get the new values. While consent is required, it needs the "Sessions" consent. Ignored in
+        /// backend mode.
+        /// </summary>
+        /// <param name="metricOverride">metrics that replace the ones the SDK collects or got in the config, for this call only; an entry without a key or a value is ignored</param>
+        public async Task RecordMetrics(IDictionary<string, string> metricOverride = null)
+        {
+            if (!CanRun("RecordMetrics", ignoredInBackendMode: true)) {
+                return;
+            }
+
+            int visit = currentVisit;
+            if (!IsConsentGiven(ConsentFeatures.Sessions)) {
+                return;
+            }
+
+            if (metricOverride != null && metricOverride.Any(metric => string.IsNullOrEmpty(metric.Key) || string.IsNullOrEmpty(metric.Value))) {
+                UtilityHelper.CountlyLogging("[CountlyBase] RecordMetrics, a metric without a key or a value is ignored", LogLevel.WARNING);
+                ModuleHealthCheck.Track("w700");
+            }
+
+            Metrics metrics = GetSessionMetrics();
+            metrics.SetMetricOverride(metricOverride);
+            string request = await requestHelper.BuildRequest(new Dictionary<string, object>() { { "metrics", metrics.ToString() } });
+            await AddRequest(request, visit: visit);
+            await Upload();
         }
 
         /// <summary>
