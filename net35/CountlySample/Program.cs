@@ -16,9 +16,9 @@ namespace CountlySample
         private const string appKey = "YOUR_APP_KEY";
 
         public int threadIterations = 100;
-        int threadWaitStart = 100;
-        int threadWaitEnd = 1000;
-        int threadCount = 20;
+        readonly int threadWaitStart = 100;
+        readonly int threadWaitEnd = 1000;
+        readonly int threadCount = 20;
 
         static void Main(string[] args)
         {
@@ -80,10 +80,9 @@ namespace CountlySample
 
                 string line = System.Console.ReadLine();
 
-                int input = -1;
-                try {
-                    input = int.Parse(line);
-                } catch (Exception ex) {
+                int input;
+                if (!int.TryParse(line, out input)) {
+                    input = -1;
                 }
                 Console.WriteLine("");
 
@@ -185,7 +184,7 @@ namespace CountlySample
                 } else {
                     Console.WriteLine("Wrong input, please try again.");
                 }
-            };
+            }
 
             _ = Countly.Instance.SessionEnd();
 
@@ -214,7 +213,7 @@ namespace CountlySample
 
         void ThreadWorkEvents()
         {
-            string[] eventKeys = new string[] { "key_1", "key_2", "key_3", "key_4", "key_5", "key_6" };
+            string[] eventKeys = { "key_1", "key_2", "key_3", "key_4", "key_5", "key_6" };
 
             for (int a = 0; a < threadIterations; a++) {
                 int choice = a % 5;
@@ -276,10 +275,8 @@ namespace CountlySample
                     case 2:
                         Countly.RecordException(exToUse.Message, exToUse.StackTrace, dict);
                         break;
-                    case 3:
-                        Countly.RecordException(exToUse.Message, exToUse.StackTrace, dict, false);
-                        break;
                     default:
+                        Countly.RecordException(exToUse.Message, exToUse.StackTrace, dict, false);
                         break;
                 }
 

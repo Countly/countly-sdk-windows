@@ -197,7 +197,7 @@ namespace CountlySDK.Entities
             if (!(Key == null && other.Key == null)) {
                 if (Key == null) { return -1; }
                 if (other.Key == null) { return 1; }
-                if (!Key.Equals(other.Key)) { return Key.CompareTo(other.Key); }
+                if (!Key.Equals(other.Key)) { return string.Compare(Key, other.Key, StringComparison.CurrentCulture); }
             }
 
             if (!Count.Equals(other.Count)) { return Count.CompareTo(other.Count); }

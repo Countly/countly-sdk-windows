@@ -7,11 +7,11 @@ using Xunit;
 
 namespace TestProject_common
 {
-    class CountlyImpl
+    static class CountlyImpl
     {
         public static void SetPCLStorageIfNeeded()
         {
-
+            // this platform needs no extra storage
         }
 
         public static async Task StartLegacyCountlySession(string serverUrl, string appKey, string appVersion)
@@ -29,7 +29,7 @@ namespace TestProject_common
 
         public static CountlyConfig CreateCountlyConfig()
         {
-            return new CountlyConfig() { serverUrl = ServerInfo.serverURL, appKey = ServerInfo.appKey, appVersion = ServerInfo.appVersion };
+            return new CountlyConfig { serverUrl = ServerInfo.serverURL, appKey = ServerInfo.appKey, appVersion = ServerInfo.appVersion };
         }
     }
 }

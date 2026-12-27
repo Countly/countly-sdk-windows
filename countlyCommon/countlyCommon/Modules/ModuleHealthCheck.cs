@@ -24,10 +24,10 @@ namespace CountlySDK.CountlyCommon
 
         // what was counted while no module was registered: before init, or after halt
         private static readonly object pendingLock = new object();
-        private static int pendingWarnings = 0;
-        private static int pendingErrors = 0;
+        private static int pendingWarnings;
+        private static int pendingErrors;
         private static readonly Dictionary<string, int> pendingLogCodes = new Dictionary<string, int>();
-        private static ModuleHealthCheck registered = null;
+        private static ModuleHealthCheck registered;
 
         private readonly RequestHelper requestHelper;
         private readonly Func<string> ServerUrl;
@@ -37,19 +37,19 @@ namespace CountlySDK.CountlyCommon
         private readonly object hcLock = new object();
 
         // Counters since the last successful health check submission.
-        private int countWarn = 0;
-        private int countError = 0;
+        private int countWarn;
+        private int countError;
         private int statusCode = -1;
         private string errorMessage = "";
         // how many backoffs started, and the longest series of backoffs with no request answered in time between them
-        private int backoff = 0;
-        private int consecutiveBackoff = 0;
+        private int backoff;
+        private int consecutiveBackoff;
         // the current series of backoffs, kept in memory only, so a restart starts a new one
         private int backoffSeries;
-        private Dictionary<string, Dictionary<string, int>> methodUsage = new Dictionary<string, Dictionary<string, int>>();
-        private Dictionary<string, int> logCodes = new Dictionary<string, int>();
+        private readonly Dictionary<string, Dictionary<string, int>> methodUsage = new Dictionary<string, Dictionary<string, int>>();
+        private readonly Dictionary<string, int> logCodes = new Dictionary<string, int>();
 
-        private bool healthCheckSent = false;
+        private bool healthCheckSent;
 
         /// <summary>
         /// Creates the health check module and reads the counters an earlier run stored

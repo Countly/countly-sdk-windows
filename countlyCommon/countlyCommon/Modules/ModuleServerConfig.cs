@@ -59,18 +59,18 @@ namespace CountlySDK.CountlyCommon
         private bool currentCustomEventTracking = true;
         private bool currentCrashReporting = true;
         private bool currentLocationTracking = true;
-        private bool currentEnterContentZone = false;
+        private bool currentEnterContentZone;
         private bool currentRefreshContentZone = true;
 
         // Listing filters: empty set = no filtering. Each is a blacklist unless its whitelist flag is set.
         private HashSet<string> eventFilter = new HashSet<string>();
-        private bool eventFilterIsWhitelist = false;
+        private bool eventFilterIsWhitelist;
         private HashSet<string> userPropertyFilter = new HashSet<string>();
-        private bool userPropertyFilterIsWhitelist = false;
+        private bool userPropertyFilterIsWhitelist;
         private HashSet<string> segmentationFilter = new HashSet<string>();
-        private bool segmentationFilterIsWhitelist = false;
+        private bool segmentationFilterIsWhitelist;
         private Dictionary<string, HashSet<string>> eventSegmentationFilter = new Dictionary<string, HashSet<string>>();
-        private bool eventSegmentationFilterIsWhitelist = false;
+        private bool eventSegmentationFilterIsWhitelist;
         private HashSet<string> journeyTriggerEvents = new HashSet<string>();
         private HashSet<string> journeyTriggerViews = new HashSet<string>();
         // the content triggers ("jt") next to the settings, null when the answer has none
@@ -81,7 +81,7 @@ namespace CountlySDK.CountlyCommon
         private bool eczDecision;
 
         // Requests older than this many hours are dropped from the queue (0 = disabled).
-        private int currentDropOldRequestTime = 0;
+        private int currentDropOldRequestTime;
         private int currentUserPropertyCacheLimit = 100;
 
         // Request queue backoff: on/off, accepted answer time in seconds, queue share, request age in hours, pause in seconds.
@@ -94,12 +94,12 @@ namespace CountlySDK.CountlyCommon
         // SBS self-refresh interval in HOURS (server-tunable via 'scui'). Default 4h.
         private int currentServerConfigUpdateInterval = 4;
 
-        private bool updatesDisabled = false;
-        private JObject providedConfig = null;   // sanitized inner config from developer-provided settings
-        private JObject storedConfig = null;     // sanitized inner config from the persisted envelope
-        private JObject storedFullConfig = null; // full {v,t,c} envelope (for merge + persist)
+        private bool updatesDisabled;
+        private JObject providedConfig;   // sanitized inner config from developer-provided settings
+        private JObject storedConfig;     // sanitized inner config from the persisted envelope
+        private JObject storedFullConfig; // full {v,t,c} envelope (for merge + persist)
 
-        private System.Threading.Timer refreshTimer = null;
+        private System.Threading.Timer refreshTimer;
 
         // true when a fetch was put off, because the consent is undecided
         internal bool fetchWaits;

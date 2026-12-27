@@ -22,7 +22,6 @@ THE SOFTWARE.
 
 using System;
 using System.Collections.Generic;
-//using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using System.Windows.Threading;
 using CountlySDK.CountlyCommon;
@@ -135,7 +134,7 @@ namespace CountlySDK
 
         internal override void InformSessionEvent()
         {
-
+            // only the other platforms have a session timer to inform
         }
 
         /// <summary>

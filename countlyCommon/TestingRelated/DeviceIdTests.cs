@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Web;
 using CountlySDK;
 using CountlySDK.CountlyCommon.Entities;
@@ -30,9 +31,9 @@ namespace TestProject_common
         /// <summary>
         /// Test cleanup
         /// </summary>
-        public async void Dispose()
+        public void Dispose()
         {
-            await Countly.Instance.HaltInternal();
+            Countly.Instance.HaltInternal().Wait();
         }
 
         [Fact]
@@ -40,7 +41,7 @@ namespace TestProject_common
         /// It validates the functionality of method 'ChangeDeviceId' without server merge.
         /// Case: When 'consentRequired' is'not set in the configuration.
         /// </summary>
-        public async void TestChangeDeviceIdWithoutMerge()
+        public async Task TestChangeDeviceIdWithoutMerge()
         {
             CountlyConfig cc = TestHelper.CreateConfig();
 
@@ -83,7 +84,7 @@ namespace TestProject_common
         /// It validates the consent removal after changing the device id without merging.
         /// Case: When 'consentRequired' is set in the configuration.
         /// </summary>
-        public async void TestConsent_ChangeDeviceIdWithoutMerge()
+        public async Task TestConsent_ChangeDeviceIdWithoutMerge()
         {
             Dictionary<ConsentFeatures, bool> consent = new Dictionary<ConsentFeatures, bool>();
             consent.Add(ConsentFeatures.Events, true);
@@ -163,7 +164,7 @@ namespace TestProject_common
         /// <summary>
         /// It validates the functionality of method 'ChangeDeviceId' with server merge.
         /// </summary>
-        public async void TestChangeDeviceIdWithMerge()
+        public async Task TestChangeDeviceIdWithMerge()
         {
             CountlyConfig cc = TestHelper.CreateConfig();
             cc.consentRequired = true;
@@ -246,7 +247,7 @@ namespace TestProject_common
         private readonly string _appKey = "APP_KEY";
 
 
-        private Countly ConfigureAndInitSDK(string deviceId = null, bool isAutomaticSessionTrackingDisabled = false)
+        private void ConfigureAndInitSDK(string deviceId = null)
         {
             CountlyConfig configuration = new CountlyConfig {
                 appKey = _appKey,
@@ -255,12 +256,11 @@ namespace TestProject_common
             };
 
             Countly.Instance.Init(configuration).Wait();
-            return Countly.Instance;
         }
 
-        private async void ValidateDeviceIDAndType(Countly instance, string deviceId, DeviceIdType type, DeviceBase.DeviceIdMethodInternal internalType, bool compareDeviceId = true)
+        private void ValidateDeviceIDAndType(Countly instance, string deviceId, DeviceIdType type, DeviceBase.DeviceIdMethodInternal internalType, bool compareDeviceId = true)
         {
-            DeviceId sdkDeviceId = await instance.DeviceData.GetDeviceId();
+            DeviceId sdkDeviceId = instance.DeviceData.GetDeviceId().Result;
             Assert.NotNull(sdkDeviceId.deviceId);
             Assert.Equal(type, instance.GetDeviceIDType());
             Assert.Equal(internalType, sdkDeviceId.deviceIdMethod);
@@ -299,7 +299,7 @@ namespace TestProject_common
         /// SDK Action: During second init, SDK will not override the custom device ID provided in first init. 
         /// </summary>
         [Fact]
-        public async void CustomDeviceIDWasSet_CustomDeviceIDNotProvided()
+        public async Task CustomDeviceIDWasSet_CustomDeviceIDNotProvided()
         {
             ConfigureAndInitSDK("device_id");
             ValidateDeviceIDAndType(Countly.Instance, "device_id", DeviceIdType.DeveloperProvided, DeviceBase.DeviceIdMethodInternal.developerSupplied);
@@ -317,7 +317,7 @@ namespace TestProject_common
         /// SDK Action: During second init, SDK will not override the custom device ID provided in first init. 
         /// </summary>
         [Fact]
-        public async void CustomDeviceIDWasSet_CustomDeviceIDProvided()
+        public async Task CustomDeviceIDWasSet_CustomDeviceIDProvided()
         {
             ConfigureAndInitSDK("device_id");
             ValidateDeviceIDAndType(Countly.Instance, "device_id", DeviceIdType.DeveloperProvided, DeviceBase.DeviceIdMethodInternal.developerSupplied);
@@ -335,7 +335,7 @@ namespace TestProject_common
         /// SDK Action: During second init, SDK will not override the device ID generated during first init.
         /// </summary>
         [Fact]
-        public async void GeneratedDeviceID_CustomDeviceIDNotProvided()
+        public async Task GeneratedDeviceID_CustomDeviceIDNotProvided()
         {
             ConfigureAndInitSDK();
             ValidateDeviceIDAndType(Countly.Instance, null, DeviceIdType.SDKGenerated, DeviceBase.DeviceIdMethodInternal.windowsGUID, false);
@@ -354,7 +354,7 @@ namespace TestProject_common
         /// SDK Action: During second init, SDK will not override the device ID generated during first init.
         /// </summary>
         [Fact]
-        public async void GeneratedDeviceID_CustomDeviceIDProvided()
+        public async Task GeneratedDeviceID_CustomDeviceIDProvided()
         {
             ConfigureAndInitSDK();
             ValidateDeviceIDAndType(Countly.Instance, null, DeviceIdType.SDKGenerated, DeviceBase.DeviceIdMethodInternal.windowsGUID, false);
@@ -373,7 +373,7 @@ namespace TestProject_common
         /// SDK sets the new id to developer provided and generates a device id merge request in the RQ
         /// </summary>
         [Fact]
-        public async void SetId()
+        public async Task SetId()
         {
             CountlyConfig cc = TestHelper.GetConfig();
             cc.developerProvidedDeviceId = null;
@@ -393,7 +393,7 @@ namespace TestProject_common
         /// SDK sets the new id to developer provided and generates a device id merge request in the RQ
         /// </summary>
         [Fact]
-        public async void SetId_DeveloperProvided()
+        public async Task SetId_DeveloperProvided()
         {
             CountlyConfig cc = TestHelper.GetConfig();
             Countly.Instance.Init(cc).Wait();
@@ -411,7 +411,7 @@ namespace TestProject_common
         /// SDK sets the same id to developer provided, this action won't trigger a merge request
         /// </summary>
         [Fact]
-        public async void SetId_SameId()
+        public async Task SetId_SameId()
         {
             CountlyConfig cc = TestHelper.GetConfig();
             Countly.Instance.Init(cc).Wait();
@@ -429,7 +429,7 @@ namespace TestProject_common
         /// SDK sets the new id to developer provided and generates a device id merge request in the RQ
         /// </summary>
         [Fact]
-        public async void SetId_SameSDKGeneratedId()
+        public async Task SetId_SameSDKGeneratedId()
         {
             CountlyConfig cc = TestHelper.GetConfig();
             cc.developerProvidedDeviceId = null;
@@ -449,14 +449,13 @@ namespace TestProject_common
         /// Null or empty values must not change the id
         /// </summary>
         [Fact]
-        public async void SetId_InvalidIds()
+        public async Task SetId_InvalidIds()
         {
             CountlyConfig cc = TestHelper.GetConfig();
             cc.developerProvidedDeviceId = null;
             Countly.Instance.Init(cc).Wait();
 
             ValidateDeviceIDAndType(Countly.Instance, null, DeviceIdType.SDKGenerated, DeviceBase.DeviceIdMethodInternal.windowsGUID, false);
-            DeviceId deviceId = await Countly.Instance.DeviceData.GetDeviceId();
 
             await Countly.Instance.SetId("");
             ValidateDeviceIDAndType(Countly.Instance, null, DeviceIdType.SDKGenerated, DeviceBase.DeviceIdMethodInternal.windowsGUID, false);

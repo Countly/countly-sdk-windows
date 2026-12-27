@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
+using System.Threading.Tasks;
 using CountlySDK;
 using CountlySDK.Entities;
 using Newtonsoft.Json;
@@ -34,7 +35,7 @@ namespace TestProject_common
         /// <summary>
         /// It validates that if backend mode disabled call to interface functions return null
         /// </summary>
-        public async void RecordEvent_BackendModeNotEnabled()
+        public async Task RecordEvent_BackendModeNotEnabled()
         {
             CountlyConfig cc = TestHelper.CreateConfig();
             Countly.Instance.Init(cc).Wait();
@@ -49,7 +50,7 @@ namespace TestProject_common
         /// All event queue sizes are given as 1 to trigger request creation.
         /// After each call validating that request queue size is 0
         /// </summary>
-        public async void RecordEvent_NullOrEmpty_DeviceID()
+        public async Task RecordEvent_NullOrEmpty_DeviceID()
         {
             CountlyConfig cc = TestHelper.GetConfig();
             cc.EnableBackendMode();
@@ -69,7 +70,7 @@ namespace TestProject_common
         /// All event queue sizes are given as 1 to trigger request creation.
         /// After each call validating that request queue size is 0
         /// </summary>
-        public async void RecordEvent_NullOrEmpty_EventKey()
+        public async Task RecordEvent_NullOrEmpty_EventKey()
         {
             CountlyConfig cc = TestHelper.GetConfig();
             cc.EnableBackendMode();
@@ -89,7 +90,7 @@ namespace TestProject_common
         /// All event queue sizes are given as 1 to trigger request creation.
         /// After each call validating that request queue size increases and app key defaults to init given
         /// </summary>
-        public async void RecordEvent_NullOrEmpty_AppKey()
+        public async Task RecordEvent_NullOrEmpty_AppKey()
         {
             CountlyConfig cc = TestHelper.GetConfig();
             cc.EnableBackendMode();
@@ -109,7 +110,7 @@ namespace TestProject_common
         /// All event queue sizes are given as 1 to trigger request creation.
         /// Validating that an events request is generated with positive timestamp
         /// </summary>
-        public async void RecordEvent_NegativeTimestamp()
+        public async Task RecordEvent_NegativeTimestamp()
         {
             CountlyConfig cc = TestHelper.GetConfig();
             cc.EnableBackendMode();
@@ -149,7 +150,7 @@ namespace TestProject_common
         /// All event queue sizes are given as 1 to trigger request creation.
         /// Validating that an events request is generated with positive count
         /// </summary>
-        public async void RecordEvent_NegativeCount()
+        public async Task RecordEvent_NegativeCount()
         {
             CountlyConfig cc = TestHelper.GetConfig();
             cc.EnableBackendMode();
@@ -168,7 +169,7 @@ namespace TestProject_common
         /// All event queue sizes are given as 1 to trigger request creation.
         /// Validating that an events request is generated and same with expected values
         /// </summary>
-        public async void RecordEvent()
+        public async Task RecordEvent()
         {
             CountlyConfig cc = TestHelper.GetConfig();
             cc.EnableBackendMode();
@@ -193,7 +194,7 @@ namespace TestProject_common
         /// Event queue size is given as 2 to check that if size is exceeded request is generated
         /// Validating that an events request is generated 2 events exist for device id and app key and other device id is not generates request
         /// </summary>
-        public async void RecordEvent_EQSize()
+        public async Task RecordEvent_EQSize()
         {
             CountlyConfig cc = TestHelper.GetConfig();
             cc.EnableBackendMode();
@@ -223,7 +224,7 @@ namespace TestProject_common
         /// App Event queue size is given as 2 to check that if size is exceeded events requests are generated for that app
         /// Validating that events request is generated, and none request is generated for not exceeded app keys
         /// </summary>
-        public async void RecordEvent_AppEQSize()
+        public async Task RecordEvent_AppEQSize()
         {
             CountlyConfig cc = TestHelper.GetConfig();
             cc.EnableBackendMode();
@@ -379,8 +380,8 @@ namespace TestProject_common
                     "gpa", TestHelper.Dict("$max", 1.89),
                     "fav", TestHelper.Dict("$setOnce", "FAV"),
                     "fav", TestHelper.Dict("$setOnce", "FAV"),
-                    "permissions", TestHelper.Dict("$pull", new string[] { "Create", "Update" }),
-                    "langs", TestHelper.Dict("$addToSet", new string[] { "Python", "Python" })
+                    "permissions", TestHelper.Dict("$pull", new[] { "Create", "Update" }),
+                    "langs", TestHelper.Dict("$addToSet", new[] { "Python", "Python" })
                  ))));
         }
 
@@ -971,7 +972,7 @@ namespace TestProject_common
 
             Countly.Instance.BackendMode().BeginSession(TestHelper.v[0], TestHelper.v[1], timestamp: 1044151383000);
             TestHelper.ValidateRequestInQueue(TestHelper.v[0], TestHelper.v[1], TestHelper.Dict("begin_session", "1", "metrics", "CUSTOM_VALIDATED"), 0, 1, 1044151383000,
-                new Dictionary<string, Action<string, object>>(){{"metrics", (actual, expected) => {
+                new Dictionary<string, Action<string, object>>{{"metrics", (actual, _) => {
                     Dictionary<string,object> convertedMetrics = JsonConvert.DeserializeObject<Dictionary<string,object>>(actual);
                     IDictionary<string, object> expectedDict = TestHelper.Dict("_os", "OS", "_os_version", "OS_V", "_app_version", "AV", "_locale", "LOCALE", "_resolution", "100x100", "_device", "Test", "_carrier", "CARRIER", "_build_version", "1.0");
                     Assert.Equal(convertedMetrics.Count, expectedDict.Count);

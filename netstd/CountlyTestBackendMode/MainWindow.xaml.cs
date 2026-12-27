@@ -68,7 +68,7 @@ namespace CountlyTestBackendMode
                 devices.Add(new(apps[random.Next(2)], $"NewDevice_{random.Next(deviceCount)}"));
             }
 
-            RecordEvents(devices, deviceCount, appCount, eventCount);
+            RecordEvents(devices, deviceCount, eventCount);
 
             for (int i = 0; i < 20; i++) {
                 RecordUserProfiles(8, devices);
@@ -90,7 +90,7 @@ namespace CountlyTestBackendMode
                     pair = devices[Math.Abs(random.Next(20) - 1)];
                     Countly.Instance.BackendMode().BeginSession(pair.two, timestamp: 1705389956784, location: locations[random.Next(3)]);
                     pair = devices[Math.Abs(random.Next(20) - 1)];
-                    Countly.Instance.BackendMode().BeginSession(pair.two, pair.one, metrics: new Dictionary<string, string>() { { "_os", "Android" }, { "_os_version", "12" }, { "device", "OsPhone" } }, location: locations[random.Next(3)]);
+                    Countly.Instance.BackendMode().BeginSession(pair.two, pair.one, metrics: new Dictionary<string, string> { { "_os", "Android" }, { "_os_version", "12" }, { "device", "OsPhone" } }, location: locations[random.Next(3)]);
                     pair = devices[Math.Abs(random.Next(20) - 1)];
                     Countly.Instance.BackendMode().BeginSession(pair.two, pair.one, location: locations[random.Next(3)]);
                     break;
@@ -159,7 +159,7 @@ namespace CountlyTestBackendMode
                     pair = devices[Math.Abs(random.Next(20) - 1)];
                     Countly.Instance.BackendMode().RecordException(pair.two, Guid.NewGuid().ToString(), unhandled: true);
                     pair = devices[Math.Abs(random.Next(20) - 1)];
-                    Countly.Instance.BackendMode().RecordException(pair.two, Guid.NewGuid().ToString(), "This is \na\nstack trace", new List<string>() { "First", "Detected" },
+                    Countly.Instance.BackendMode().RecordException(pair.two, Guid.NewGuid().ToString(), "This is \na\nstack trace", new List<string> { "First", "Detected" },
                         new Dictionary<string, object> { { "gone", "girl" }, { "girl", 5.6 } }, new Dictionary<string, string> { { "_os", "steamOS" }, { "_ram_total", "32" } }, true, pair.one);
                     break;
                 case 7:
@@ -203,7 +203,7 @@ namespace CountlyTestBackendMode
             }
         }
 
-        private void RecordEvents(List<StringPair> devices, int deviceCount, int appCount, int eventCount)
+        private void RecordEvents(List<StringPair> devices, int deviceCount, int eventCount)
         {
             Random random = new Random();
 

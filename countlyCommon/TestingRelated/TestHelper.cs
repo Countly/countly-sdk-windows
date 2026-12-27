@@ -23,24 +23,24 @@ using static CountlySDK.Helpers.TimeHelper;
 
 namespace TestProject_common
 {
-    internal class TestHelper
+    internal static class TestHelper
     {
         public const String testDataLocation = "..\\..\\..\\..\\countlyCommon\\TestingRelated\\TestContent";
 
         //list of generic string values
-        public static String[] v = new string[] { "123", "234", "345", "a", "b", "c", "d", "e", "f", "t", "u", "p", "s", "g", "1t", "1u", "1p", "12s", "12g", "12t", "1u2", "12p", "122", "12g" };
-        public static int[] iv = new int[] { 12, 23, 34, 45, 56, 67, 52, 23, 76, 975, 3345 };
-        public static bool[] bv = new bool[] { true, false };
-        public static long[] lv = new long[] { 23, 345, 543, 76, 87, 3245, 3543, 9780, 43534, 123, 5634 };
-        public static double[] dv = new double[] { 123.43, 456.43, 678.543, 456.23, 765.34, 3.232323, 7.5345435, 878.5452, 98.00496, 35.15766 };
+        public static readonly String[] v = { "123", "234", "345", "a", "b", "c", "d", "e", "f", "t", "u", "p", "s", "g", "1t", "1u", "1p", "12s", "12g", "12t", "1u2", "12p", "122", "12g" };
+        public static readonly int[] iv = { 12, 23, 34, 45, 56, 67, 52, 23, 76, 975, 3345 };
+        public static readonly bool[] bv = { true, false };
+        public static readonly long[] lv = new long[] { 23, 345, 543, 76, 87, 3245, 3543, 9780, 43534, 123, 5634 };
+        public static readonly double[] dv = { 123.43, 456.43, 678.543, 456.23, 765.34, 3.232323, 7.5345435, 878.5452, 98.00496, 35.15766 };
 
-        public static string[] locales = new string[] { "pt-BR", "en-US", "nl-NL", "fr-CA", "de-DE", "th-TH", "ja-JP" };
+        public static readonly string[] locales = { "pt-BR", "en-US", "nl-NL", "fr-CA", "de-DE", "th-TH", "ja-JP" };
 
-        public static string APP_KEY = "APP_KEY";
-        public static string SERVER_URL = "https://domin.com";
-        public static string APP_VERSION = "1.0";
-        public static string DEVICE_ID = "TEST_DEVICE_ID";
-        public static string SDK_VERSION = "26.12.0";
+        public static readonly string APP_KEY = "APP_KEY";
+        public static readonly string SERVER_URL = "https://domin.com";
+        public static readonly string APP_VERSION = "1.0";
+        public static readonly string DEVICE_ID = "TEST_DEVICE_ID";
+        public static readonly string SDK_VERSION = "26.12.0";
 
 
         public static BeginSession CreateBeginSession(int indexData, int indexMetrics, TimeInstant timeInstant)
@@ -138,7 +138,6 @@ namespace TestProject_common
 
         public static ExceptionEvent CreateExceptionEvent(int index)
         {
-            TimeSpan ts = new TimeSpan(iv[index], iv[index + 1], iv[index + 2], iv[index + 3]);
             ExceptionEvent ee = new ExceptionEvent();
             ee.AppVersion = v[index];
 
@@ -243,7 +242,6 @@ namespace TestProject_common
                     case 1:
                         se = TestHelper.CreateEndSession(a % 5, timeHelper.GetUniqueInstant());
                         break;
-                    case 2:
                     default:
                         se = TestHelper.CreateUpdateSession(a % 5, a % 6, timeHelper.GetUniqueInstant());
                         break;
@@ -379,15 +377,9 @@ namespace TestProject_common
         {
             ms.Seek(0, SeekOrigin.Begin);//go to start of stream
             using (FileStream file = new FileStream(filepath, FileMode.Create, System.IO.FileAccess.Write)) {
-                //file.Write(ms.GetBuffer(), 0, (int)file.Length);
-
-
                 byte[] bytes = new byte[ms.Length];
-                //ms.Read(bytes, 0, (int)ms.Length);
-
                 ReadWholeArray(ms, bytes);
                 file.Write(bytes, 0, bytes.Length);
-                //ms.Close();
             }
         }
 
@@ -395,12 +387,8 @@ namespace TestProject_common
         {
             MemoryStream ms = new MemoryStream();
             using (FileStream file = new FileStream(filepath, FileMode.Open, System.IO.FileAccess.Read)) {
-                //ms.SetLength(file.Length);
-                //file.Read(ms.GetBuffer(), 0, (int)file.Length);
-
                 byte[] bytes = new byte[file.Length];
                 ReadWholeArray(file, bytes);
-                //file.Read(bytes, 0, (int)file.Length);
                 ms.Write(bytes, 0, (int)file.Length);
             }
             return ms;
@@ -442,7 +430,7 @@ namespace TestProject_common
 
         public static CountlyConfig GetConfig()
         {
-            return new CountlyConfig() { serverUrl = SERVER_URL, appKey = APP_KEY, appVersion = APP_VERSION, developerProvidedDeviceId = DEVICE_ID };
+            return new CountlyConfig { serverUrl = SERVER_URL, appKey = APP_KEY, appVersion = APP_VERSION, developerProvidedDeviceId = DEVICE_ID };
         }
 
         public static Dictionary<ConsentFeatures, bool> AllConsentValues(bool IsGiven)
@@ -465,12 +453,12 @@ namespace TestProject_common
                 sbSingleStep.Append("A");
             }
 
-            String acc = "";
+            StringBuilder acc = new StringBuilder();
             String[] steps = new string[stepAmount];
 
             for (int a = 0; a < stepAmount; a++) {
-                acc += sbSingleStep.ToString();
-                steps[a] = acc;
+                acc.Append(sbSingleStep);
+                steps[a] = acc.ToString();
             }
 
             return steps;
@@ -602,7 +590,7 @@ namespace TestProject_common
         internal static string Json(params object[] values)
         {
             return JsonConvert.SerializeObject(Dict(values).Where(p => p.Value != null)
-                .ToDictionary(p => p.Key, p => p.Value), Formatting.None, new JsonSerializerSettings() { NullValueHandling = NullValueHandling.Ignore });
+                .ToDictionary(p => p.Key, p => p.Value), Formatting.None, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore });
         }
 
         internal static IDictionary<string, object> Dict(params object[] values)

@@ -108,7 +108,7 @@ namespace CountlySDK.CountlyCommon.Entities
         /// <summary>
         /// Enable/Disable backend mode
         /// </summary>
-        internal bool backendMode = false;
+        internal bool backendMode;
 
         /// <summary>
         /// Maximum event queue threshold
@@ -139,20 +139,20 @@ namespace CountlySDK.CountlyCommon.Entities
         /// the health check work only from then on
         /// </summary>
         internal readonly List<string> ignoredValues = new List<string>();
-        internal string TamperingProtectionSalt = null;
+        internal string TamperingProtectionSalt;
 
 
-        internal string City = null;
-        internal string Location = null;
-        internal string IPAddress = null;
-        internal string CountryCode = null;
-        internal bool IsLocationDisabled = false;
-        internal IDictionary<string, string> MetricOverride = null;
-        internal IDictionary<string, string> CustomNetworkRequestHeaders = null;
+        internal string City;
+        internal string Location;
+        internal string IPAddress;
+        internal string CountryCode;
+        internal bool IsLocationDisabled;
+        internal IDictionary<string, string> MetricOverride;
+        internal IDictionary<string, string> CustomNetworkRequestHeaders;
 
         internal bool manualUserDetailsSave = true;
         internal bool autoSendUserDetails = true;
-        internal bool remoteConfigAutomaticDownloadTriggers = false;
+        internal bool remoteConfigAutomaticDownloadTriggers;
 
         /// <summary>
         /// A/B testing auto opt-in during Remote Config fetch (adds oi=1 to the rc request).
@@ -165,26 +165,26 @@ namespace CountlySDK.CountlyCommon.Entities
         /// precedence layer below server-fetched settings. May be a full {v,t,c} envelope
         /// or a bare config object.
         /// </summary>
-        internal string providedSdkBehaviorSettings = null;
+        internal string providedSdkBehaviorSettings;
 
         /// <summary>
         /// When true, the SDK does NOT perform the network fetch of SDK Behavior Settings
         /// (nor its refresh timer). Provided and on-disk settings still load and apply.
         /// </summary>
-        internal bool sdkBehaviorSettingsUpdatesDisabled = false;
+        internal bool sdkBehaviorSettingsUpdatesDisabled;
 
         /// <summary>
         /// When true, the SDK still accumulates health counters but never sends the
         /// health check request.
         /// </summary>
-        internal bool healthCheckDisabled = false;
+        internal bool healthCheckDisabled;
 
         /// <summary>
         /// When true, request bodies are sent gzip-compressed once the server's SDK Behavior
         /// Settings answer says it reads them.
         /// </summary>
-        internal bool requestCompressionEnabled = false;
-        internal bool autoContentTriggersDisabled = false;
+        internal bool requestCompressionEnabled;
+        internal bool autoContentTriggersDisabled;
 
         /// <summary>
         /// When true, the SDK records into memory until the user gives or removes the consent for all features.

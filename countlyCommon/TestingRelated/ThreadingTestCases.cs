@@ -10,17 +10,17 @@ namespace TestProject_common
     public class ThreadingTestCases : IDisposable
     {
         //how many work iterations in each thread
-        public int threadIterations = 10;
+        private readonly int threadIterations = 10;
 
         //wait times in each thread after every iteration
-        int threadWaitStart = 50;
-        int threadWaitEnd = 200;
+        readonly int threadWaitStart = 50;
+        readonly int threadWaitEnd = 200;
 
         //how many copies of thread actions
-        int threadCountMultiplyer = 10;//Does every action so many times
+        readonly int threadCountMultiplyer = 10;//Does every action so many times
 
         //used to start all threads at the same time
-        ManualResetEvent threadSync;
+        readonly ManualResetEvent threadSync;
 
         /// <summary>
         /// Test setup
@@ -31,7 +31,6 @@ namespace TestProject_common
             CountlyImpl.SetPCLStorageIfNeeded();
             Countly.Halt();
             TestHelper.CleanDataFiles();
-            //Countly.Instance.deferUpload = true;
 
             CountlyConfig cc = TestHelper.CreateConfig();
             Countly.Instance.Init(cc).Wait();
@@ -114,7 +113,7 @@ namespace TestProject_common
 
         void ThreadWorkEvents()
         {
-            String[] eventKeys = new string[] { "key_1", "key_2", "key_3", "key_4", "key_5", "key_6" };
+            String[] eventKeys = { "key_1", "key_2", "key_3", "key_4", "key_5", "key_6" };
             Random rnd = new Random(0);
 
             for (int a = 0; a < threadIterations; a++) {
@@ -143,7 +142,6 @@ namespace TestProject_common
                         Countly.RecordEvent(eventKeys[4], 3, 4.3, segm2);
                         break;
                     default:
-                    case 5:
                         Segmentation segm3 = new Segmentation();
                         segm3.Add("what3", "is");
                         segm3.Add("world2", "ending");
@@ -184,7 +182,6 @@ namespace TestProject_common
                     case 2:
                         res = Countly.RecordException(exToUse.Message, exToUse.StackTrace, dict).Result;
                         break;
-                    case 3:
                     default:
                         res = Countly.RecordException(exToUse.Message, exToUse.StackTrace, dict, false).Result;
                         break;
@@ -216,14 +213,7 @@ namespace TestProject_common
             for (int a = 0; a < threadIterations; a++) {
                 String deviceId = "SDSDSD" + rnd.Next();
 
-                switch (a % 2) {
-                    case 0:
-                        Countly.Instance.ChangeDeviceId(deviceId, false);
-                        break;
-                    case 1:
-                        Countly.Instance.ChangeDeviceId(deviceId, true);
-                        break;
-                }
+                Countly.Instance.ChangeDeviceId(deviceId, a % 2 == 1);
 
                 Thread.Sleep(rnd.Next(threadWaitStart, threadWaitEnd));
             }
@@ -233,17 +223,7 @@ namespace TestProject_common
         {
             Random rnd = new Random(2);
             for (int a = 0; a < threadIterations; a++) {
-                bool res;
-
-                switch (a % 2) {
-                    case 0:
-                        res = Countly.Instance.SetLocation("fdsf").Result;
-                        break;
-                    case 1:
-                    default:
-                        res = Countly.Instance.DisableLocation().Result;
-                        break;
-                }
+                bool res = a % 2 == 0 ? Countly.Instance.SetLocation("fdsf").Result : Countly.Instance.DisableLocation().Result;
 
                 Assert.True(res);
                 Thread.Sleep(rnd.Next(threadWaitStart, threadWaitEnd));

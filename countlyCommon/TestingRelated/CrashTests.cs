@@ -153,12 +153,6 @@ namespace TestProject_common
             Countly.Instance.Init(cc).Wait();
             Countly.Instance.SessionBegin().Wait();
 
-            Dictionary<string, object> seg = new Dictionary<string, object>{
-                { "Time Spent", "1234455"},
-                { "Retry Attempts", "10"},
-                { "Extra", "10"}
-            };
-
             Dictionary<string, string> customInfo = new Dictionary<string, string>();
             customInfo.Add("Key1", "Value1");
             customInfo.Add("Key2", "Value2");

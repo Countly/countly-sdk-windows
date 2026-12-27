@@ -40,7 +40,7 @@ namespace TestProject_common
         ///
         /// todo potentially flakey test
         /// </summary>
-        public async void TestEventLimits()
+        public async Task TestEventLimits()
         {
             CountlyConfig cc = TestHelper.CreateConfig();
             cc.MaxKeyLength = 5;

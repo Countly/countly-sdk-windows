@@ -75,7 +75,7 @@ namespace CountlySDK
 
                 return requestResult;
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("Encountered a exception while making a POST request, " + ex.ToString());
+                UtilityHelper.CountlyLogging("Encountered a exception while making a POST request, " + ex);
                 return requestResult;
             }
         }

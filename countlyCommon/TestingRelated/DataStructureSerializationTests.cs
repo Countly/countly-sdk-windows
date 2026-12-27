@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using CountlySDK;
 using CountlySDK.CountlyCommon.Entities;
 using CountlySDK.Entities;
@@ -124,7 +125,7 @@ namespace TestProject_common
         }
 
         [Fact]
-        public async void BasicDeserialization_18_1()
+        public async Task BasicDeserialization_18_1()
         {
             String targetPath = await Storage.Instance.GetFolderPath(Storage.Instance.sdkFolder) + "\\";
             Directory.CreateDirectory(targetPath);
@@ -157,7 +158,7 @@ namespace TestProject_common
         }
 
         [Fact]
-        public async void BasicDeserialization_002()
+        public async Task BasicDeserialization_002()
         {
             String targetPath = await Storage.Instance.GetFolderPath(Storage.Instance.sdkFolder) + "\\";
             Directory.CreateDirectory(targetPath);
@@ -192,7 +193,7 @@ namespace TestProject_common
         }
 
         [Fact]
-        public async void DeserializeDeviceIdString_18_1()
+        public async Task DeserializeDeviceIdString_18_1()
         {
             String targetPath = await Storage.Instance.GetFolderPath(Storage.Instance.sdkFolder) + "\\";
             Directory.CreateDirectory(targetPath);

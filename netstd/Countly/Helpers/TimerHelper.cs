@@ -21,7 +21,7 @@ namespace CountlySDK.Helpers
                         break;
                     }
 
-                    Task task = Task.Run(() => tuple.Item1(tuple.Item2, EventArgs.Empty));
+                    _ = Task.Run(() => tuple.Item1(tuple.Item2, EventArgs.Empty));
                     await Task.Delay(period);
                 }
 

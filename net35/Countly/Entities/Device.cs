@@ -61,7 +61,7 @@ namespace CountlySDK.Entities
             try {
                 return OSInfo.OsName;
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("[Device] GetOS, problem while getting OS" + ex.ToString());
+                UtilityHelper.CountlyLogging("[Device] GetOS, problem while getting OS" + ex);
                 return null;
             }
         }
@@ -71,7 +71,7 @@ namespace CountlySDK.Entities
             try {
                 return OSInfo.OSVersion;
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("[Device] GetOSVersion, problem while getting OS version" + ex.ToString());
+                UtilityHelper.CountlyLogging("[Device] GetOSVersion, problem while getting OS version" + ex);
                 return null;
             }
         }
@@ -96,7 +96,7 @@ namespace CountlySDK.Entities
             try {
                 return String.Format("{0}x{1}", SystemInformation.VirtualScreen.Width, SystemInformation.VirtualScreen.Height);
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("[Device] GetResolution, problem while getting resolution" + ex.ToString());
+                UtilityHelper.CountlyLogging("[Device] GetResolution, problem while getting resolution" + ex);
 
                 return null;
             }
@@ -115,7 +115,7 @@ namespace CountlySDK.Entities
             try {
                 return (long)(new Microsoft.VisualBasic.Devices.ComputerInfo().TotalPhysicalMemory - new Microsoft.VisualBasic.Devices.ComputerInfo().AvailablePhysicalMemory);
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("[Device] GetRamCurrent, problem while getting physical memory information." + ex.ToString());
+                UtilityHelper.CountlyLogging("[Device] GetRamCurrent, problem while getting physical memory information." + ex);
 
                 return null;
             }
@@ -125,7 +125,7 @@ namespace CountlySDK.Entities
             try {
                 return (long)new Microsoft.VisualBasic.Devices.ComputerInfo().TotalPhysicalMemory;
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("[Device] GetRamTotal, problem while getting physical memory information." + ex.ToString());
+                UtilityHelper.CountlyLogging("[Device] GetRamTotal, problem while getting physical memory information." + ex);
 
                 return null;
             }
@@ -136,7 +136,7 @@ namespace CountlySDK.Entities
             try {
                 return System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable();
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("[Device] GetIsNetworkAvailable, problem while getting network information." + ex.ToString());
+                UtilityHelper.CountlyLogging("[Device] GetIsNetworkAvailable, problem while getting network information." + ex);
 
                 return null;
             }

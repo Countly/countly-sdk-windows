@@ -1,4 +1,5 @@
-﻿using System;
+﻿using System.Threading.Tasks;
+using System;
 using CountlySDK;
 using CountlySDK.Entities;
 using Xunit;
@@ -24,7 +25,7 @@ namespace TestProject_common
         }
 
         [Fact]
-        public async void SimpleControlFlow()
+        public async Task SimpleControlFlow()
         {
             CountlyConfig cc = TestHelper.CreateConfig();
             await Countly.Instance.Init(cc);
@@ -36,7 +37,7 @@ namespace TestProject_common
         }
 
         [Fact]
-        public async void LegacyInitSimple()
+        public async Task LegacyInitSimple()
         {
             await CountlyImpl.StartLegacyCountlySession("123", "234", "345");
             //reworked after removal of the deprecated function

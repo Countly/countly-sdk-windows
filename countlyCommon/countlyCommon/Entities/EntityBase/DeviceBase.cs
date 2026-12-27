@@ -31,7 +31,7 @@ namespace CountlySDK.Entities.EntityBase
     abstract internal class DeviceBase
     {
         internal enum DeviceIdMethodInternal { none = 0, cpuId = 1, multipleWindowsFields = 2, windowsGUID = 3, winHardwareToken = 4, developerSupplied = 100 };
-        protected static string PREFIX = "CLY_";
+        protected const string PREFIX = "CLY_";
 
         internal const string deviceFilename = "device.xml";
 
@@ -74,7 +74,7 @@ namespace CountlySDK.Entities.EntityBase
 
                 return dId;
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("[DeviceBase][GetDeviceId] thrown exception, " + ex.ToString());
+                UtilityHelper.CountlyLogging("[DeviceBase][GetDeviceId] thrown exception, " + ex);
                 return new DeviceId("", DeviceIdMethodInternal.none);
             }
         }
@@ -89,7 +89,7 @@ namespace CountlySDK.Entities.EntityBase
 
                 await SaveDeviceIDToStorage();
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("[SetDeviceId] thrown exception, " + ex.ToString());
+                UtilityHelper.CountlyLogging("[SetDeviceId] thrown exception, " + ex);
             }
         }
 
@@ -170,7 +170,7 @@ namespace CountlySDK.Entities.EntityBase
         protected DeviceId CreateGUIDDeviceId()
         {
             Guid guid = Guid.NewGuid();
-            string newId = PREFIX + guid.ToString().Replace("-", "").ToUpper();
+            string newId = PREFIX + guid.ToString().Replace("-", "").ToUpperInvariant();
 
             return new DeviceId(newId, DeviceIdMethodInternal.windowsGUID);
         }
@@ -331,7 +331,7 @@ namespace CountlySDK.Entities.EntityBase
                     CultureInfo ci = CultureInfo.CurrentUICulture;
                     return ci.Name;
                 } catch (Exception ex) {
-                    UtilityHelper.CountlyLogging("DeviceBase:Locale, problem while getting culture information." + ex.ToString());
+                    UtilityHelper.CountlyLogging("DeviceBase:Locale, problem while getting culture information." + ex);
 
                     return null;
                 }

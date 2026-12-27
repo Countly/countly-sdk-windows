@@ -71,7 +71,7 @@ namespace CountlySDK.UI
                     // Non-fatal: fall back to 1.0 now and let the first content show refine the scale.
                     System.Diagnostics.Debug.WriteLine("[CountlyWebView] content scale probe failed: " + ex);
                 } finally {
-                    try { if (probe != null) { probe.Close(); } } catch { }
+                    try { if (probe != null) { probe.Close(); } } catch { /* the probe can be closed already */ }
                 }
             }));
         }
@@ -122,9 +122,9 @@ namespace CountlySDK.UI
                     host.Content = webView;
                     // WPF doesn't dispose child controls on close, so dispose the WebView2 explicitly
                     // to avoid leaking its browser host (msedgewebview2.exe) per content shown.
-                    host.Closed += (_, __) => { try { webView.Dispose(); } catch { /* teardown best-effort */ } };
+                    host.Closed += (_, _) => { try { webView.Dispose(); } catch { /* teardown best-effort */ } };
 
-                    host.Loaded += async (_, e) => {
+                    host.Loaded += async (_, _) => {
                         try {
                             await webView.EnsureCoreWebView2Async(null);
 
@@ -135,7 +135,7 @@ namespace CountlySDK.UI
                                 string dprJson = await webView.CoreWebView2.ExecuteScriptAsync("window.devicePixelRatio");
                                 double.TryParse(dprJson, NumberStyles.Any, CultureInfo.InvariantCulture, out double dpr);
                                 if (dpr > 0 && wpfDpi > 0) { _monitorScale = dpr / wpfDpi; }
-                            } catch { }
+                            } catch { /* the scale measured before is kept */ }
 
                             webView.CoreWebView2.NavigationStarting += (_, e2) => {
                                 WidgetAction a = WidgetActionParser.Parse(e2.Uri);

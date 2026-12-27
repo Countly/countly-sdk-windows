@@ -28,10 +28,10 @@ namespace TestProject_common
 {
     public class RequestTestCases : IDisposable
     {
-        long timestampForRequest = 1666683640551;
-        TimeInstant timeInstantForRequest;
+        readonly long timestampForRequest = 1666683640551;
+        readonly TimeInstant timeInstantForRequest;
 
-        IRequestHelper testRequestHelperInterface;
+        readonly IRequestHelper testRequestHelperInterface;
 
         /// <summary>
         /// Test setup
@@ -58,10 +58,10 @@ namespace TestProject_common
         /// <summary>
         /// It validates base request parameters.
         /// </summary>
-        public async void ValidateBaseRequestParams()
+        public async Task ValidateBaseRequestParams()
         {
 
-            CountlyConfig cc = new CountlyConfig() {
+            CountlyConfig cc = new CountlyConfig {
                 serverUrl = "https://try.count.ly/",
                 appKey = "YOUR_APP_KEY",
                 developerProvidedDeviceId = "test device id",
@@ -91,7 +91,7 @@ namespace TestProject_common
         /// <summary>
         /// It validates request builder.
         /// </summary>
-        public async void ValidateRequestBuilder()
+        public async Task ValidateRequestBuilder()
         {
             Dictionary<string, object> param = new Dictionary<string, object>
              {
@@ -165,7 +165,7 @@ namespace TestProject_common
 
         private class TestRequestHelperInterface : IRequestHelper
         {
-            TimeInstant usedInstance;
+            readonly TimeInstant usedInstance;
 
             public TestRequestHelperInterface(TimeInstant usedInstance)
             {

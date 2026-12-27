@@ -86,8 +86,8 @@ namespace TestProject_common
 
             Dictionary<string, string> custom = Countly.UserDetails.Custom.ToDictionary();
 
-            Assert.Equal("Black_", custom["Hair"].ToString());
-            Assert.Equal("5.9", custom["Heigh"].ToString());
+            Assert.Equal("Black_", custom["Hair"]);
+            Assert.Equal("5.9", custom["Heigh"]);
 
         }
 
@@ -746,7 +746,7 @@ namespace TestProject_common
         public void Modifiers_ServerError_RequestKeptForRetry()
         {
             bool serverFails = true;
-            MockHttpServer server = InitWithMockServer(null, body => serverFails ? "{\"error\":\"unavailable\"}" : null);
+            MockHttpServer server = InitWithMockServer(customResponse: body => serverFails ? "{\"error\":\"unavailable\"}" : null);
 
             Countly.UserDetails.Increment("visits");
             SaveAndUpload(server);

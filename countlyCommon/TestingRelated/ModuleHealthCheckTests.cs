@@ -201,7 +201,7 @@ namespace TestProject_common
         /// <summary>Health check is sent to /i, after the SBS (method=sc) request, off-queue (no rr).</summary>
         public void HealthCheck_SentToI_AfterSbs_OffQueue()
         {
-            MockHttpServer server = new MockHttpServer((body) => "{\"result\":\"Success\"}");
+            MockHttpServer server = new MockHttpServer(_ => "{\"result\":\"Success\"}");
             CountlyConfig cc = TestHelper.GetConfig();
             cc.serverUrl = server.Url;
             Countly.Instance.Init(cc).Wait();

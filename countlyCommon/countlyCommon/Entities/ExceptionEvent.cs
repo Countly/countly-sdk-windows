@@ -150,43 +150,43 @@ namespace CountlySDK.Entities
             if (!(OS == null && other.OS == null)) {
                 if (OS == null) { return -1; }
                 if (other.OS == null) { return 1; }
-                if (!OS.Equals(other.OS)) { return OS.CompareTo(other.OS); }
+                if (!OS.Equals(other.OS)) { return string.Compare(OS, other.OS, StringComparison.CurrentCulture); }
             }
 
             if (!(OSVersion == null && other.OSVersion == null)) {
                 if (OSVersion == null) { return -1; }
                 if (other.OSVersion == null) { return 1; }
-                if (!OSVersion.Equals(other.OSVersion)) { return OSVersion.CompareTo(other.OSVersion); }
+                if (!OSVersion.Equals(other.OSVersion)) { return string.Compare(OSVersion, other.OSVersion, StringComparison.CurrentCulture); }
             }
 
             if (!(Manufacture == null && other.Manufacture == null)) {
                 if (Manufacture == null) { return -1; }
                 if (other.Manufacture == null) { return 1; }
-                if (!Manufacture.Equals(other.Manufacture)) { return Manufacture.CompareTo(other.Manufacture); }
+                if (!Manufacture.Equals(other.Manufacture)) { return string.Compare(Manufacture, other.Manufacture, StringComparison.CurrentCulture); }
             }
 
             if (!(Device == null && other.Device == null)) {
                 if (Device == null) { return -1; }
                 if (other.Device == null) { return 1; }
-                if (!Device.Equals(other.Device)) { return Device.CompareTo(other.Device); }
+                if (!Device.Equals(other.Device)) { return string.Compare(Device, other.Device, StringComparison.CurrentCulture); }
             }
 
             if (!(Resolution == null && other.Resolution == null)) {
                 if (Resolution == null) { return -1; }
                 if (other.Resolution == null) { return 1; }
-                if (!Resolution.Equals(other.Resolution)) { return Resolution.CompareTo(other.Resolution); }
+                if (!Resolution.Equals(other.Resolution)) { return string.Compare(Resolution, other.Resolution, StringComparison.CurrentCulture); }
             }
 
             if (!(AppVersion == null && other.AppVersion == null)) {
                 if (AppVersion == null) { return -1; }
                 if (other.AppVersion == null) { return 1; }
-                if (!AppVersion.Equals(other.AppVersion)) { return AppVersion.CompareTo(other.AppVersion); }
+                if (!AppVersion.Equals(other.AppVersion)) { return string.Compare(AppVersion, other.AppVersion, StringComparison.CurrentCulture); }
             }
 
             if (!(Orientation == null && other.Orientation == null)) {
                 if (Orientation == null) { return -1; }
                 if (other.Orientation == null) { return 1; }
-                if (!Orientation.Equals(other.Orientation)) { return Orientation.CompareTo(other.Orientation); }
+                if (!Orientation.Equals(other.Orientation)) { return string.Compare(Orientation, other.Orientation, StringComparison.CurrentCulture); }
             }
 
             if (!(RamCurrent == null && other.RamCurrent == null)) {
@@ -210,13 +210,13 @@ namespace CountlySDK.Entities
             if (!(Name == null && other.Name == null)) {
                 if (Name == null) { return -1; }
                 if (other.Name == null) { return 1; }
-                if (!Name.Equals(other.Name)) { return Name.CompareTo(other.Name); }
+                if (!Name.Equals(other.Name)) { return string.Compare(Name, other.Name, StringComparison.CurrentCulture); }
             }
 
             if (!(Error == null && other.Error == null)) {
                 if (Error == null) { return -1; }
                 if (other.Error == null) { return 1; }
-                if (!Error.Equals(other.Error)) { return Error.CompareTo(other.Error); }
+                if (!Error.Equals(other.Error)) { return string.Compare(Error, other.Error, StringComparison.CurrentCulture); }
             }
 
             if (!NonFatal.Equals(other.NonFatal)) { return NonFatal.CompareTo(other.NonFatal); }
@@ -224,7 +224,7 @@ namespace CountlySDK.Entities
             if (!(Logs == null && other.Logs == null)) {
                 if (Logs == null) { return -1; }
                 if (other.Logs == null) { return 1; }
-                if (!Logs.Equals(other.Logs)) { return Logs.CompareTo(other.Logs); }
+                if (!Logs.Equals(other.Logs)) { return string.Compare(Logs, other.Logs, StringComparison.CurrentCulture); }
             }
 
             if (!Run.Equals(other.Run)) { return Run.CompareTo(other.Run); }
@@ -232,7 +232,7 @@ namespace CountlySDK.Entities
             if (!(OS == null && other.OS == null)) {
                 if (OS == null) { return -1; }
                 if (other.OS == null) { return 1; }
-                if (!OS.Equals(other.OS)) { return OS.CompareTo(other.OS); }
+                if (!OS.Equals(other.OS)) { return string.Compare(OS, other.OS, StringComparison.CurrentCulture); }
             }
 
             if (!(Custom == null && other.Custom == null)) {
@@ -242,7 +242,7 @@ namespace CountlySDK.Entities
 
                 foreach (string a in Custom.Keys) {
                     if (!other.Custom.ContainsKey(a)) { return -1; }
-                    if (!Custom[a].Equals(other.Custom[a])) { return Custom[a].CompareTo(other.Custom[a]); }
+                    if (!Custom[a].Equals(other.Custom[a])) { return string.Compare(Custom[a], other.Custom[a], StringComparison.CurrentCulture); }
                 }
             }
 

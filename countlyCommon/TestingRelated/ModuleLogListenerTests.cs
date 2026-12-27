@@ -49,7 +49,7 @@ namespace TestProject_common
         public void Listener_ReceivesEveryLevel()
         {
             var seen = new List<LogLevel>();
-            UtilityHelper.LogListenerHook = (m, l) => seen.Add(l);
+            UtilityHelper.LogListenerHook = (_, l) => seen.Add(l);
 
             foreach (LogLevel lvl in new[] { LogLevel.VERBOSE, LogLevel.DEBUG, LogLevel.INFO, LogLevel.WARNING, LogLevel.ERROR }) {
                 UtilityHelper.CountlyLogging("m", lvl);
@@ -80,7 +80,7 @@ namespace TestProject_common
             UtilityHelper.CountlyLogging("first", LogLevel.ERROR);
 
             string got = null;
-            UtilityHelper.LogListenerHook = (m, l) => got = m;
+            UtilityHelper.LogListenerHook = (m, _) => got = m;
             UtilityHelper.CountlyLogging("second", LogLevel.DEBUG);
 
             Assert.Equal("second", got);   // SDK logging still works after a bad listener
@@ -107,12 +107,12 @@ namespace TestProject_common
         /// <summary>Init wires the config listener; it receives SDK logs emitted during init.</summary>
         public void Init_WiresListenerFromConfig()
         {
-            MockHttpServer server = new MockHttpServer((body) => "{\"result\":\"Success\"}");
+            MockHttpServer server = new MockHttpServer(_ => "{\"result\":\"Success\"}");
             var messages = new List<string>();
 
             CountlyConfig cc = TestHelper.GetConfig();
             cc.serverUrl = server.Url;
-            cc.SetLogListener((m, l) => messages.Add(m));
+            cc.SetLogListener((m, _) => messages.Add(m));
 
             Countly.Instance.Init(cc).Wait();
 

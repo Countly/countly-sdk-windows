@@ -21,7 +21,7 @@ For a detailed description on how to use this SDK [check out our documentation](
 For information about how to add the SDK to your project, please check [this section of the documentation](https://support.count.ly/hc/en-us/articles/360037754691-Windows#h_01HABTXQF7822Y2MQ0PHE8ARYH).
 
 You can find minimal SDK integration information for your project in [this section of the documentation](https://support.count.ly/hc/en-us/articles/360037754691-Windows#h_01HABTXQF7GE3ZK9NC41QE68ME).
-For an example integration of this SDK, you can have a look [here](https://github.com/Countly/countly-sdk-windows/tree/master/netstd/CountlySampleUWP).
+For an example integration of this SDK, you can have a look at the [sample app](https://github.com/Countly/countly-sdk-windows/tree/master/netstd/CountlySampleUWP).
 
 This SDK supports the following features:
 * [Analytics](https://support.count.ly/hc/en-us/articles/4431589003545-Analytics)

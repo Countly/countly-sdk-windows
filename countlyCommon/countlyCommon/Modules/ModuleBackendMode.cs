@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using CountlySDK.Entities;
 using CountlySDK.Helpers;
@@ -18,9 +18,9 @@ namespace CountlySDK.CountlyCommon
         private readonly EventPool eventPool;
         private readonly IRequestHelperImpl requestHelper;
         private readonly CountlyBase _cly;
-        internal static string[] userPredefinedKeys = { "name", "username", "email", "organization", "phone", "gender", "byear", "picture" };
+        internal static readonly string[] userPredefinedKeys = { "name", "username", "email", "organization", "phone", "gender", "byear", "picture" };
 
-        internal static string[] crashMetricKeys = { "_os", "_os_version", "_ram_total", "_ram_current", "_disk_total", "_disk_current", "_online", "_muted", "_resolution", "_app_version", "_manufacture", "_device", "_orientation", "_run" };
+        internal static readonly string[] crashMetricKeys = { "_os", "_os_version", "_ram_total", "_ram_current", "_disk_total", "_disk_current", "_online", "_muted", "_resolution", "_app_version", "_manufacture", "_device", "_orientation", "_run" };
 
         public ModuleBackendMode(CountlyBase countly)
         {
@@ -86,7 +86,7 @@ namespace CountlySDK.CountlyCommon
 
         private string GetURLEncodedJson(object obj)
         {
-            return UtilityHelper.EncodeDataForURL(JsonConvert.SerializeObject(obj, Formatting.None, new JsonSerializerSettings() { NullValueHandling = NullValueHandling.Ignore }));
+            return UtilityHelper.EncodeDataForURL(JsonConvert.SerializeObject(obj, Formatting.None, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore }));
         }
 
         private void RemoveInvalidDataFromDictionary(IDictionary<string, object> dict)
@@ -128,17 +128,17 @@ namespace CountlySDK.CountlyCommon
 
         private string CreateQueryParamsFromDictionary(IDictionary<string, string> parameters)
         {
-            string query = string.Empty;
+            StringBuilder query = new StringBuilder();
 
             foreach (KeyValuePair<string, string> kvp in parameters) {
                 if (kvp.Value == null) {
                     UtilityHelper.CountlyLogging("[ModuleBackendMode] CreateQueryParamsFromDictionary, the value of '" + kvp.Key + "' is null, ignoring it", LogLevel.WARNING);
                     continue;
                 }
-                query += string.Format("&{0}={1}", kvp.Key, UtilityHelper.EncodeDataForURL(kvp.Value));
+                query.Append('&').Append(kvp.Key).Append('=').Append(UtilityHelper.EncodeDataForURL(kvp.Value));
             }
 
-            return query;
+            return query.ToString();
         }
         private async void RecordUserPropertiesInternal(IDictionary<string, object> userProperties, string deviceId, string appKey, long timestamp)
         {
@@ -153,8 +153,7 @@ namespace CountlySDK.CountlyCommon
                     userDetails.Add(item.Key, item.Value);
                 } else {
                     object v = item.Value;
-                    if (v is string) {
-                        string value = (string)v;
+                    if (v is string value) {
                         if (!string.IsNullOrEmpty(value) && value.ElementAt(0) == '{') {
                             try {
                                 v = JObject.Parse(value);
@@ -224,7 +223,7 @@ namespace CountlySDK.CountlyCommon
 
         private string CreateEventRequest(string deviceId, string appKey, List<CountlyEvent> events)
         {
-            string eventsJson = JsonConvert.SerializeObject(events, Formatting.None, new JsonSerializerSettings() { NullValueHandling = NullValueHandling.Ignore });
+            string eventsJson = JsonConvert.SerializeObject(events, Formatting.None, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore });
             return CreateBaseRequest(deviceId, appKey, string.Format("&events={0}", UtilityHelper.EncodeDataForURL(eventsJson)));
         }
 
@@ -355,7 +354,7 @@ namespace CountlySDK.CountlyCommon
 
             segmentations.Add("segment", segment);
             segmentations.Add("name", name);
-            RecordEventInternal(deviceId, appKey, "[CLY]_view", null, 1, dur, segmentations, timestamp);
+            RecordEventInternal(deviceId, appKey, "[CLY]_view", eventDuration: dur, segmentations: segmentations, timestamp: timestamp);
         }
 
         public void StartView(string deviceId, string name, Segmentation segmentations, string segment, string appKey, bool firstView, long timestamp)

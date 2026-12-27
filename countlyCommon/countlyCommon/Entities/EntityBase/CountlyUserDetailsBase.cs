@@ -42,7 +42,7 @@ namespace CountlySDK.CountlyCommon.Entities.EntityBase
     {
         internal delegate void UserDetailsChangedEventHandler();
         internal bool manualUserDetailsSave = true;
-        private bool isUserPropertiesChanged = false;
+        private bool isUserPropertiesChanged;
         // the app has changed something since the last save. Unlike 'isUserPropertiesChanged' this leaves out what the SDK itself sets, when it shortens the values or restores them
         internal bool hasUnsavedChanges;
 
@@ -504,8 +504,8 @@ namespace CountlySDK.CountlyCommon.Entities.EntityBase
                 cacheLimit = serverConfig.GetUserPropertyCacheLimit();
             }
 
-            if (value is string) {
-                value = UtilityHelper.TrimValue(truncatedKey, (string)value, config.MaxValueSize);
+            if (value is string text) {
+                value = UtilityHelper.TrimValue(truncatedKey, text, config.MaxValueSize);
             }
 
             bool isArrayModifier = mod == "$push" || mod == "$addToSet" || mod == "$pull";
@@ -546,8 +546,8 @@ namespace CountlySDK.CountlyCommon.Entities.EntityBase
             JToken existing = pending[mod];
             if (existing == null) {
                 pending[mod] = value;
-            } else if (existing is JArray) {
-                ((JArray)existing).Add(value);
+            } else if (existing is JArray values) {
+                values.Add(value);
             } else {
                 pending[mod] = new JArray(existing, value);
             }
@@ -608,7 +608,7 @@ namespace CountlySDK.CountlyCommon.Entities.EntityBase
         /// <returns>json representation string</returns>
         public override string ToString()
         {
-            return JsonConvert.SerializeObject(this, new JsonSerializerSettings() { NullValueHandling = NullValueHandling.Ignore });
+            return JsonConvert.SerializeObject(this, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore });
         }
 
         public int CompareTo(CountlyUserDetailsBase other)
@@ -617,43 +617,43 @@ namespace CountlySDK.CountlyCommon.Entities.EntityBase
             if (!(name == null && other.name == null)) {
                 if (name == null) { return -1; }
                 if (other.name == null) { return 1; }
-                if (!name.Equals(other.name)) { return name.CompareTo(other.name); }
+                if (!name.Equals(other.name)) { return string.Compare(name, other.name, StringComparison.CurrentCulture); }
             }
 
             if (!(username == null && other.username == null)) {
                 if (username == null) { return -1; }
                 if (other.username == null) { return 1; }
-                if (!username.Equals(other.username)) { return username.CompareTo(other.username); }
+                if (!username.Equals(other.username)) { return string.Compare(username, other.username, StringComparison.CurrentCulture); }
             }
 
             if (!(email == null && other.email == null)) {
                 if (email == null) { return -1; }
                 if (other.email == null) { return 1; }
-                if (!email.Equals(other.email)) { return email.CompareTo(other.email); }
+                if (!email.Equals(other.email)) { return string.Compare(email, other.email, StringComparison.CurrentCulture); }
             }
 
             if (!(organization == null && other.organization == null)) {
                 if (organization == null) { return -1; }
                 if (other.organization == null) { return 1; }
-                if (!organization.Equals(other.organization)) { return organization.CompareTo(other.organization); }
+                if (!organization.Equals(other.organization)) { return string.Compare(organization, other.organization, StringComparison.CurrentCulture); }
             }
 
             if (!(phone == null && other.phone == null)) {
                 if (phone == null) { return -1; }
                 if (other.phone == null) { return 1; }
-                if (!phone.Equals(other.phone)) { return phone.CompareTo(other.phone); }
+                if (!phone.Equals(other.phone)) { return string.Compare(phone, other.phone, StringComparison.CurrentCulture); }
             }
 
             if (!(picture == null && other.picture == null)) {
                 if (picture == null) { return -1; }
                 if (other.picture == null) { return 1; }
-                if (!picture.Equals(other.picture)) { return picture.CompareTo(other.picture); }
+                if (!picture.Equals(other.picture)) { return string.Compare(picture, other.picture, StringComparison.CurrentCulture); }
             }
 
             if (!(gender == null && other.gender == null)) {
                 if (gender == null) { return -1; }
                 if (other.gender == null) { return 1; }
-                if (!gender.Equals(other.gender)) { return gender.CompareTo(other.gender); }
+                if (!gender.Equals(other.gender)) { return string.Compare(gender, other.gender, StringComparison.CurrentCulture); }
             }
 
             if (!(birthYear == null && other.birthYear == null)) {
@@ -667,7 +667,7 @@ namespace CountlySDK.CountlyCommon.Entities.EntityBase
                 if (other._custom == null) { return 1; }
                 if (!_custom.Equals(other._custom)) {
                     //the one with more fields is greater
-                    if (!_custom.Count.Equals(other._custom.Count)) { _custom.Count.CompareTo(other._custom.Count); }
+                    if (!_custom.Count.Equals(other._custom.Count)) { return _custom.Count.CompareTo(other._custom.Count); }
 
                     //if some differences are found, assume that this is greater
                     foreach (KeyValuePair<String, String> pair in _custom) {

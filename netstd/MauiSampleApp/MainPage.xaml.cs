@@ -4,7 +4,7 @@ namespace MauiSampleApp
 {
     public partial class MainPage : ContentPage
     {
-        ICrashTester crashTester;
+        private readonly ICrashTester crashTester;
         public MainPage(ICrashTester crashTester)
         {
             InitializeComponent();

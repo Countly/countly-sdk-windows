@@ -5,7 +5,7 @@ namespace CountlySDK.CountlyCommon.Server.Responses
 {
     internal class RequestResult
     {
-        public string responseText = null;
+        public string responseText;
         public int responseCode = -1;
 
         /// <summary>

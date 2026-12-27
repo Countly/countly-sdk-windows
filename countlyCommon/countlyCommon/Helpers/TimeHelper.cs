@@ -78,7 +78,7 @@ namespace CountlySDK.Helpers
         }
 
         //variable to hold last used timestamp
-        private long _lastMilliSecTimeStamp = 0;
+        private long _lastMilliSecTimeStamp;
         //guards the read-modify-write on _lastMilliSecTimeStamp so concurrent callers
         //(events/views recorded from multiple threads) never receive the same value
         private readonly object timeLock = new object();
