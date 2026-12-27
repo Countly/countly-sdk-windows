@@ -141,6 +141,150 @@ namespace TestProject_common
             });
         }
 
+        [Fact]
+        /// <summary>A device ID change without merge while a view and a timed event run and a user property is not saved yet.</summary>
+        public async Task UserChange()
+        {
+            await AssertRequests("user-change", Config(), async server => {
+                await Countly.Instance.SessionBegin();
+                await Countly.Instance.RecordView("Home");
+                Countly.Instance.StartEvent("timed");
+                await Settle(server);
+                Countly.UserDetails.Custom.Add("color", "red");
+                await HoldingUploads(async () => await Countly.Instance.ChangeDeviceId("parity-device-002", false));
+                await Countly.Instance.EndEvent("timed");
+                await Countly.RecordEvent("of_new_user");
+                Countly.UserDetails.Custom.Add("size", 1);
+                Countly.UserDetails.Save();
+                await QueuedUserDetails();
+                await Countly.Instance.SessionEnd();
+            });
+        }
+
+        [Fact]
+        /// <summary>User properties with a new value before the save, without a value, and a save without changes. The SDK has no methods to increment, multiply or collect values.</summary>
+        public async Task UserProperties()
+        {
+            await AssertRequests("user-properties", Config(), async server => {
+                Countly.UserDetails.Custom.Add("plan", "free");
+                Countly.UserDetails.Custom.Add("plan", "pro");
+                Countly.UserDetails.Custom.Add("city", "");
+                Countly.UserDetails.Custom.Add("nothing", null);
+                Countly.UserDetails.Custom.Add("broken", double.NaN);
+                Countly.UserDetails.Save();
+                await QueuedUserDetails();
+                await Countly.Instance.Upload();
+                await Settle(server);
+                Countly.UserDetails.Save();
+            });
+        }
+
+        [Fact]
+        /// <summary>Two sessions, the first with one view and the second with two.</summary>
+        public async Task SecondSession()
+        {
+            await AssertRequests("second-session", Config(), async server => {
+                await Countly.Instance.SessionBegin();
+                await Countly.Instance.RecordView("First");
+                await HoldingUploads(async () => await Countly.Instance.SessionEnd());
+                await Countly.Instance.SessionBegin();
+                await Countly.Instance.RecordView("Second");
+                await HoldingUploads(async () => await Countly.Instance.RecordView("Third"));
+                await HoldingUploads(async () => await Countly.Instance.SessionEnd());
+            });
+        }
+
+        [Fact]
+        /// <summary>Two handled exceptions, each after a breadcrumb of its own, and only the first with custom details.</summary>
+        public async Task TwoCrashes()
+        {
+            await AssertRequests("two-crashes", Config(), async server => {
+                Countly.AddBreadCrumb("step one");
+                await Countly.RecordException("first crash", "first crash\n  at the scenario", new Dictionary<string, string> { { "tier", "gold" } }, false);
+                Countly.AddBreadCrumb("step two");
+                await Countly.RecordException("second crash", "second crash\n  at the scenario", null, false);
+            });
+        }
+
+        [Fact]
+        /// <summary>Calls before the consent, and a view, a timed event, a user property and a breadcrumb that are open when it is removed.</summary>
+        public async Task ConsentRemoved()
+        {
+            CountlyConfig config = Config();
+            config.consentRequired = true;
+            await AssertRequests("consent-removed", config, async server => {
+                Countly.AddBreadCrumb("before the consent");
+                Countly.UserDetails.Custom.Add("early", 1);
+                await Countly.Instance.RecordView("Early");
+                Countly.Instance.StartEvent("early");
+                // sends the empty location, which waits for the next upload
+                await Countly.Instance.Upload();
+                await Settle(server);
+                await Countly.Instance.SetConsent(new Dictionary<ConsentFeatures, bool> { { ConsentFeatures.Sessions, true } });
+                await Countly.Instance.SetConsent(OtherConsents(true));
+                await Countly.Instance.EndEvent("early");
+                await Countly.Instance.SessionBegin();
+                await Countly.Instance.RecordView("Home");
+                Countly.Instance.StartEvent("timed");
+                Countly.AddBreadCrumb("with the consent");
+                await Settle(server);
+                Countly.UserDetails.Custom.Add("late", 1);
+                await Countly.Instance.SetConsent(new Dictionary<ConsentFeatures, bool> { { ConsentFeatures.Users, false } });
+                await HoldingUploads(async () => await Countly.Instance.SetConsent(OtherConsents(false)));
+                await Countly.Instance.RecordView("After");
+                await Countly.Instance.EndEvent("timed");
+                Countly.UserDetails.Save();
+                await Settle(server);
+                await Countly.Instance.SetConsent(OtherConsents(true));
+                await Countly.RecordEvent("after_all");
+                await Countly.Instance.EndEvent("timed");
+                Countly.UserDetails.Save();
+                await Countly.RecordException("after all", "after all\n  at the scenario", null, false);
+                await HoldingUploads(async () => await Countly.Instance.SessionEnd());
+            });
+        }
+
+        [Fact]
+        /// <summary>Events with special characters, with more or longer data than the limits allow, and with values that cannot be sent.</summary>
+        public async Task Limits()
+        {
+            CountlyConfig config = Config();
+            config.MaxKeyLength = 10;
+            config.MaxValueSize = 20;
+            config.MaxSegmentationValues = 5;
+            await AssertRequests("limits", config, async server => {
+                Segmentation special = new Segmentation();
+                special.Add("quotes", "a'\"b\\c");
+                special.Add("signs", "a&b=c+d%20e");
+                special.Add("lines", "a\nb");
+                special.Add("time", "2026-01-02T03:04Z");
+                special.Add("emoji", "\U0001F600");
+                await Countly.RecordEvent("special", 1, special);
+                await Countly.RecordEvent("a_long_key_of_an_event", 1, TestHelper.Segm("a_long_name_of_a_value", "a text of 20 letters and more"));
+                Segmentation many = new Segmentation();
+                for (int i = 1; i <= 7; i++) {
+                    many.Add("s" + i, i);
+                }
+                await Countly.RecordEvent("many", 1, many);
+                Segmentation partly = new Segmentation();
+                partly.Add("good", "yes");
+                partly.Add("nothing", (string)null);
+                partly.Add("broken", double.NaN);
+                await Countly.RecordEvent("partly", 1, partly);
+                await Countly.RecordEvent("");
+            });
+        }
+
+        /// <summary>
+        /// The consent for every feature of the scenarios except the sessions.
+        /// </summary>
+        /// <param name="given">whether the consent is given or removed</param>
+        /// <returns>the consent changes</returns>
+        private static Dictionary<ConsentFeatures, bool> OtherConsents(bool given)
+        {
+            return new Dictionary<ConsentFeatures, bool> { { ConsentFeatures.Users, given }, { ConsentFeatures.Events, given }, { ConsentFeatures.Views, given }, { ConsentFeatures.Crashes, given } };
+        }
+
         /// <summary>
         /// The init config every scenario starts from: the parity app key and device ID.
         /// </summary>
