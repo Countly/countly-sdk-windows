@@ -92,11 +92,11 @@ namespace TestProject_common
 
         public class RequestInfo
         {
-            public string Path;
-            public string Method;
-            public string Body;
+            public string Path { get; set; }
+            public string Method { get; set; }
+            public string Body { get; set; }
             // parsed JSON as a dictionary
-            public Dictionary<string, string> Params;
+            public Dictionary<string, string> Params { get; set; }
         }
     }
 }

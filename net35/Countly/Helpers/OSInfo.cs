@@ -26,7 +26,7 @@ using Microsoft.Win32;
 
 namespace CountlySDK.Helpers
 {
-    internal class OSInfo
+    internal static class OSInfo
     {
         /// <summary>
         /// Returns the display name of the current operating system
@@ -76,7 +76,7 @@ namespace CountlySDK.Helpers
                     version_Os = info.Properties["Version"].Value.ToString();
                 }
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("OSInfo:OSVersion, problem while getting Managment information." + ex.ToString());
+                UtilityHelper.CountlyLogging("OSInfo:OSVersion, problem while getting Managment information." + ex);
             }
 
             return version_Os;

@@ -380,13 +380,13 @@ namespace TestProject_common
         /// <summary>One request as the server received it: the body decoded and its parameters read the way the Countly server reads them.</summary>
         public class Received
         {
-            public string Path;
-            public bool Compressed;
-            public string Body;
-            public int BodyBytes;
-            public string ContentType;
-            public string ContentEncoding;
-            public Dictionary<string, string> Params;
+            public string Path { get; set; }
+            public bool Compressed { get; set; }
+            public string Body { get; set; }
+            public int BodyBytes { get; set; }
+            public string ContentType { get; set; }
+            public string ContentEncoding { get; set; }
+            public Dictionary<string, string> Params { get; set; }
         }
 
         /// <summary>

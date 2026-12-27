@@ -55,7 +55,7 @@ namespace CountlySDK.UI
                 "window.addEventListener('message',function(ev){try{var d=typeof ev.data==='string'?JSON.parse(ev.data):ev.data;" +
                 "if(d&&d.cly_widget_command){w.postMessage(JSON.stringify(d));}}catch(e){}});})();");
 
-            _webView.CoreWebView2.WebMessageReceived += (s, e) => {
+            _webView.CoreWebView2.WebMessageReceived += (_, e) => {
                 string json;
                 try { json = e.TryGetWebMessageAsString(); } catch { return; }
                 if (WidgetMessageParser.TryParse(json, out WidgetAction a) && a.HasResize) {
@@ -63,8 +63,8 @@ namespace CountlySDK.UI
                 }
             };
 
-            _webView.CoreWebView2.NavigationStarting += (s, e) => NavigationStarting?.Invoke(e.Uri);
-            _webView.CoreWebView2.NavigationCompleted += async (s, e) => {
+            _webView.CoreWebView2.NavigationStarting += (_, e) => NavigationStarting?.Invoke(e.Uri);
+            _webView.CoreWebView2.NavigationCompleted += async (_, e) => {
                 if (!e.IsSuccess) {
                     // Initial widget navigation failed (offline/404/error) before any successful load:
                     // dismiss the invisible 1x1 card. Later failures (post-load) are ignored here.

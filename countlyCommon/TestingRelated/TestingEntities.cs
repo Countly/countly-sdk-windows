@@ -288,6 +288,22 @@ namespace TestProject_common
             Assert.NotEqual(cud1, cud0);
         }
 
+        /// <summary>
+        /// Two user details that differ only in how many custom properties they have are not equal: the one with more is the greater one.
+        /// </summary>
+        [Fact]
+        public void ComparingEntitiesCountlyUserDetailsCustomCount()
+        {
+            CountlyUserDetails fewer = TestHelper.CreateCountlyUserDetails(0, 0);
+            CountlyUserDetails more = TestHelper.CreateCountlyUserDetails(0, 0);
+            Assert.Equal(0, fewer.CompareTo(more));
+
+            more.Custom.Add("OneMoreKey", "OneMoreValue");
+
+            Assert.True(fewer.CompareTo(more) < 0);
+            Assert.True(more.CompareTo(fewer) > 0);
+        }
+
         [Fact]
         public void ComparingEntitiesDeviceId()
         {
@@ -460,13 +476,13 @@ namespace TestProject_common
         {
             for (int i = 0; i < 3; i++) {
                 Metrics m1 = TestHelper.CreateMetrics(i);
-                ValidateMetrics(m1, new string[] { TestHelper.v[i], TestHelper.v[i + 1], TestHelper.v[i + 2], TestHelper.v[i + 3], TestHelper.v[i + 4], TestHelper.v[i + 5], TestHelper.locales[i % TestHelper.locales.Length] }, null);
+                ValidateMetrics(m1, new[] { TestHelper.v[i], TestHelper.v[i + 1], TestHelper.v[i + 2], TestHelper.v[i + 3], TestHelper.v[i + 4], TestHelper.v[i + 5], TestHelper.locales[i % TestHelper.locales.Length] }, null);
 
                 Metrics m2 = TestHelper.CreateMetrics(i);
-                ValidateMetrics(m2, new string[] { TestHelper.v[i], TestHelper.v[i + 1], TestHelper.v[i + 2], TestHelper.v[i + 3], TestHelper.v[i + 4], TestHelper.v[i + 5], TestHelper.locales[i % TestHelper.locales.Length] }, null);
+                ValidateMetrics(m2, new[] { TestHelper.v[i], TestHelper.v[i + 1], TestHelper.v[i + 2], TestHelper.v[i + 3], TestHelper.v[i + 4], TestHelper.v[i + 5], TestHelper.locales[i % TestHelper.locales.Length] }, null);
 
                 Metrics m3 = TestHelper.CreateMetrics(i + 1);
-                ValidateMetrics(m3, new string[] { TestHelper.v[i + 1], TestHelper.v[i + 2], TestHelper.v[i + 3], TestHelper.v[i + 4], TestHelper.v[i + 5], TestHelper.v[i + 6], TestHelper.locales[(i + 1) % TestHelper.locales.Length] }, null);
+                ValidateMetrics(m3, new[] { TestHelper.v[i + 1], TestHelper.v[i + 2], TestHelper.v[i + 3], TestHelper.v[i + 4], TestHelper.v[i + 5], TestHelper.v[i + 6], TestHelper.locales[(i + 1) % TestHelper.locales.Length] }, null);
 
 
                 Assert.Equal(m1.ToString(), m2.ToString());
@@ -480,14 +496,14 @@ namespace TestProject_common
             Metrics m1 = TestHelper.CreateMetrics(0);
             Metrics m2 = TestHelper.CreateMetrics(0);
 
-            ValidateMetrics(m1, new string[] { TestHelper.v[0], TestHelper.v[1], TestHelper.v[2], TestHelper.v[3], TestHelper.v[4], TestHelper.v[5], TestHelper.locales[0] }, null);
-            ValidateMetrics(m2, new string[] { TestHelper.v[0], TestHelper.v[1], TestHelper.v[2], TestHelper.v[3], TestHelper.v[4], TestHelper.v[5], TestHelper.locales[0] }, null);
+            ValidateMetrics(m1, new[] { TestHelper.v[0], TestHelper.v[1], TestHelper.v[2], TestHelper.v[3], TestHelper.v[4], TestHelper.v[5], TestHelper.locales[0] }, null);
+            ValidateMetrics(m2, new[] { TestHelper.v[0], TestHelper.v[1], TestHelper.v[2], TestHelper.v[3], TestHelper.v[4], TestHelper.v[5], TestHelper.locales[0] }, null);
             Assert.Equal(m1.ToString(), m2.ToString());
 
             m1.SetMetricOverride(new Dictionary<string, string> { { "_device", "Test" }, { "_os", "OS" }, { "_os_version", "OS_V" }, { "_app_version", "AV" }, { "_resolution", "100x100" }, { "_locale", "LOCALE" }, { "_carrier", "CARRIER" }, { "_build_version", "1.0" }, { "", "1.0" }, { "empty", "" } });
 
-            ValidateMetrics(m1, new string[] { "OS", "OS_V", "Test", "100x100", "CARRIER", "AV", "LOCALE" }, new Dictionary<string, string> { { "_build_version", "1.0" } });
-            ValidateMetrics(m2, new string[] { TestHelper.v[0], TestHelper.v[1], TestHelper.v[2], TestHelper.v[3], TestHelper.v[4], TestHelper.v[5], TestHelper.locales[0] }, null);
+            ValidateMetrics(m1, new[] { "OS", "OS_V", "Test", "100x100", "CARRIER", "AV", "LOCALE" }, new Dictionary<string, string> { { "_build_version", "1.0" } });
+            ValidateMetrics(m2, new[] { TestHelper.v[0], TestHelper.v[1], TestHelper.v[2], TestHelper.v[3], TestHelper.v[4], TestHelper.v[5], TestHelper.locales[0] }, null);
             Assert.NotEqual(m1.ToString(), m2.ToString());
         }
 
@@ -496,7 +512,7 @@ namespace TestProject_common
         {
             Metrics m1 = TestHelper.CreateMetrics(0);
 
-            ValidateMetrics(m1, new string[] { TestHelper.v[0], TestHelper.v[1], TestHelper.v[2], TestHelper.v[3], TestHelper.v[4], TestHelper.v[5], TestHelper.locales[0] }, null);
+            ValidateMetrics(m1, new[] { TestHelper.v[0], TestHelper.v[1], TestHelper.v[2], TestHelper.v[3], TestHelper.v[4], TestHelper.v[5], TestHelper.locales[0] }, null);
             Assert.Equal(m1.ToString(), "{" + string.Format("\"_os\":\"{0}\",\"_os_version\":\"{1}\",\"_device\":\"{2}\",\"_resolution\":\"{3}\",\"_carrier\":\"{4}\",\"_app_version\":\"{5}\",\"_locale\":\"{6}\"",
                TestHelper.v[0], TestHelper.v[1], TestHelper.v[2], TestHelper.v[3], TestHelper.v[4], TestHelper.v[5], TestHelper.locales[0]) + "}");
         }
@@ -506,9 +522,9 @@ namespace TestProject_common
         {
             Metrics m1 = TestHelper.CreateMetrics(0);
 
-            ValidateMetrics(m1, new string[] { TestHelper.v[0], TestHelper.v[1], TestHelper.v[2], TestHelper.v[3], TestHelper.v[4], TestHelper.v[5], TestHelper.locales[0] }, null);
+            ValidateMetrics(m1, new[] { TestHelper.v[0], TestHelper.v[1], TestHelper.v[2], TestHelper.v[3], TestHelper.v[4], TestHelper.v[5], TestHelper.locales[0] }, null);
             m1.SetMetricOverride(new Dictionary<string, string> { { "", "1.0" }, { "empty", "" } });
-            ValidateMetrics(m1, new string[] { TestHelper.v[0], TestHelper.v[1], TestHelper.v[2], TestHelper.v[3], TestHelper.v[4], TestHelper.v[5], TestHelper.locales[0] }, null);
+            ValidateMetrics(m1, new[] { TestHelper.v[0], TestHelper.v[1], TestHelper.v[2], TestHelper.v[3], TestHelper.v[4], TestHelper.v[5], TestHelper.locales[0] }, null);
         }
 
         /// <summary>
@@ -537,7 +553,7 @@ namespace TestProject_common
 
         private string MetricsJson(string[] expectedValues, Dictionary<string, string> additionalMetrics)
         {
-            Dictionary<string, string> metrics = new Dictionary<string, string>() {
+            Dictionary<string, string> metrics = new Dictionary<string, string> {
                 {"_os",expectedValues[0] },
                 {"_os_version",expectedValues[1] },
                 {"_device",expectedValues[2] },
@@ -752,8 +768,6 @@ namespace TestProject_common
             CustomInfo ci2 = JsonConvert.DeserializeObject<CustomInfo>(s2);
 
             Assert.Equal(0, UtilityHelper.CompareLists(ci.items, ci2.items));
-            //Assert.True(ci.items.Equals(ci2.items));
-            //Assert.Equal(ci.items, ci2.items);
         }
 
         [Fact]

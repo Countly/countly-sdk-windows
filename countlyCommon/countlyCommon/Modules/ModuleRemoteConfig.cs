@@ -15,9 +15,9 @@ namespace CountlySDK.CountlyCommon
     {
         private readonly RequestHelper requestHelper;
         private readonly Func<string> ServerUrl;
-        private IDictionary<string, RCData> rcValues = new Dictionary<string, RCData>();
-        private object RCLock = new object();
-        private bool AutoEnrollEnabled;
+        private readonly IDictionary<string, RCData> rcValues = new Dictionary<string, RCData>();
+        private readonly object RCLock = new object();
+        private readonly bool AutoEnrollEnabled;
 
         public ModuleRemoteConfig(RequestHelper requestHelper, Func<string> serverUrl, bool autoEnroll)
         {

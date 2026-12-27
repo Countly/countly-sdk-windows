@@ -51,7 +51,7 @@ namespace CountlySDK.Entities
             try {
                 return getOSInfo();
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("[Device] GetOS, issue." + ex.ToString());
+                UtilityHelper.CountlyLogging("[Device] GetOS, issue." + ex);
                 return null;
             }
         }
@@ -62,7 +62,7 @@ namespace CountlySDK.Entities
                 OperatingSystem os = Environment.OSVersion;
                 return ResolveVersion(os.Platform, os.Version, () => RuntimeInformation.OSDescription).ToString();
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("[Device] GetOSVersion, issue." + ex.ToString());
+                UtilityHelper.CountlyLogging("[Device] GetOSVersion, issue." + ex);
                 return null;
             }
         }
@@ -111,7 +111,7 @@ namespace CountlySDK.Entities
             try {
                 return IsNetworkAvailable();
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("[Device] GetOnline, issue." + ex.ToString());
+                UtilityHelper.CountlyLogging("[Device] GetOnline, issue." + ex);
                 return null;
             }
         }
@@ -183,6 +183,7 @@ namespace CountlySDK.Entities
                         operatingSystem = "Me";
                         break;
                     default:
+                        operatingSystem = "";
                         break;
                 }
             } else if (os.Platform == PlatformID.Win32NT) {
@@ -221,6 +222,7 @@ namespace CountlySDK.Entities
 
                         break;
                     default:
+                        operatingSystem = "";
                         break;
                 }
             } else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX)) {
@@ -239,8 +241,6 @@ namespace CountlySDK.Entities
                     //Append it to the OS name.  i.e. "Windows XP Service Pack 3"
                     operatingSystem += " " + os.ServicePack;
                 }
-                //Append the OS architecture.  i.e. "Windows XP Service Pack 3 32-bit"
-                //operatingSystem += " " + getOSArchitecture().ToString() + "-bit";
             }
             //Return the information we've gathered.
             return operatingSystem;

@@ -103,58 +103,56 @@ namespace CountlySDK.CountlyCommon.Helpers
 
         internal string CreateConsentUpdateRequest(Dictionary<ConsentFeatures, bool> updatedConsentChanges)
         {
-            string consentChanges = "{";
+            StringBuilder consentChanges = new StringBuilder("{");
             ConsentFeatures[] consents = System.Enum.GetValues(typeof(ConsentFeatures)).Cast<ConsentFeatures>().ToArray();
 
             for (int a = 0; a < consents.Length; a++) {
-                if (a != 0) { consentChanges += ","; }
+                if (a != 0) { consentChanges.Append(','); }
 
                 ConsentFeatures key = consents[a];
                 bool value = updatedConsentChanges.ContainsKey(key) && updatedConsentChanges[key];
 
                 switch (key) {
                     case ConsentFeatures.Crashes:
-                        consentChanges += "\"crashes\":" + (value ? "true" : "false");
+                        consentChanges.Append("\"crashes\":").Append(value ? "true" : "false");
                         break;
                     case ConsentFeatures.Events:
-                        consentChanges += "\"events\":" + (value ? "true" : "false");
+                        consentChanges.Append("\"events\":").Append(value ? "true" : "false");
                         break;
                     case ConsentFeatures.Location:
-                        consentChanges += "\"location\":" + (value ? "true" : "false");
+                        consentChanges.Append("\"location\":").Append(value ? "true" : "false");
                         break;
                     case ConsentFeatures.Sessions:
-                        consentChanges += "\"sessions\":" + (value ? "true" : "false");
+                        consentChanges.Append("\"sessions\":").Append(value ? "true" : "false");
                         break;
                     case ConsentFeatures.Users:
-                        consentChanges += "\"users\":" + (value ? "true" : "false");
+                        consentChanges.Append("\"users\":").Append(value ? "true" : "false");
                         break;
                     case ConsentFeatures.Views:
-                        consentChanges += "\"views\":" + (value ? "true" : "false");
+                        consentChanges.Append("\"views\":").Append(value ? "true" : "false");
                         break;
                     case ConsentFeatures.Feedback:
-                        consentChanges += "\"feedback\":" + (value ? "true" : "false");
+                        consentChanges.Append("\"feedback\":").Append(value ? "true" : "false");
                         break;
                     case ConsentFeatures.StarRating:
-                        consentChanges += "\"star-rating\":" + (value ? "true" : "false");
+                        consentChanges.Append("\"star-rating\":").Append(value ? "true" : "false");
                         break;
                     case ConsentFeatures.Push:
-                        consentChanges += "\"push\":" + (value ? "true" : "false");
+                        consentChanges.Append("\"push\":").Append(value ? "true" : "false");
                         break;
                     case ConsentFeatures.RemoteConfig:
-                        consentChanges += "\"remote-config\":" + (value ? "true" : "false");
+                        consentChanges.Append("\"remote-config\":").Append(value ? "true" : "false");
                         break;
                     case ConsentFeatures.Content:
-                        consentChanges += "\"content\":" + (value ? "true" : "false");
+                        consentChanges.Append("\"content\":").Append(value ? "true" : "false");
                         break;
                     default:
-                        consentChanges += "\"unknown\":false";
+                        consentChanges.Append("\"unknown\":false");
                         break;
                 }
             }
 
-            consentChanges += "}";
-
-            return consentChanges;
+            return consentChanges.Append('}').ToString();
         }
 
         /// <summary>
@@ -198,7 +196,6 @@ namespace CountlySDK.CountlyCommon.Helpers
         /// <returns></returns>
         internal string BuildQueryString(IDictionary<string, object> queryParams)
         {
-            //  Dictionary<string, object> queryParams = JsonConvert.DeserializeObject<Dictionary<string, object>>(data);
             StringBuilder requestStringBuilder = new StringBuilder();
 
             //Query params supplied for creating request
@@ -225,7 +222,7 @@ namespace CountlySDK.CountlyCommon.Helpers
         /// <summary>
         /// Serializer settings of request json, null values are ignored
         /// </summary>
-        internal static readonly JsonSerializerSettings JsonSettings = new JsonSerializerSettings() { NullValueHandling = NullValueHandling.Ignore };
+        internal static readonly JsonSerializerSettings JsonSettings = new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore };
 
         /// <summary>
         /// Converts and object that has JsonSerializer annotations to String

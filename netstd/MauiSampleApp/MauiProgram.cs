@@ -56,7 +56,7 @@ namespace MauiSampleApp
             await Countly.RecordEvent("App started");
 
             // report unhandled crash
-            MauiExceptions.UnhandledException += (sender, args) => {
+            MauiExceptions.UnhandledException += (_, args) => {
                 Countly.RecordException(args.ExceptionObject.ToString(), null, null, true).Wait();
             };
 

@@ -72,13 +72,13 @@ namespace CountlySDK.Entities
             if (!(Name == null && other.Name == null)) {
                 if (Name == null) { return -1; }
                 if (other.Name == null) { return 1; }
-                if (!Name.Equals(other.Name)) { return Name.CompareTo(other.Name); }
+                if (!Name.Equals(other.Name)) { return string.Compare(Name, other.Name, StringComparison.CurrentCulture); }
             }
 
             if (!(Value == null && other.Value == null)) {
                 if (Value == null) { return -1; }
                 if (other.Value == null) { return 1; }
-                if (!Value.Equals(other.Value)) { return Value.CompareTo(other.Value); }
+                if (!Value.Equals(other.Value)) { return string.Compare(Value, other.Value, StringComparison.CurrentCulture); }
             }
 
             return 0;

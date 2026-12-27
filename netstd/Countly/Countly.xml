@@ -1199,7 +1199,7 @@
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.RemoveTooOldRequests">
             <summary>
-            Drops queued requests older than the server-configured 'dort' limit (in hours).
+            Drops queued requests older than the 'dort' limit of the server settings or the one of the config (in hours).
             The request age is read from its embedded 'timestamp' parameter; 0 disables the feature.
             </summary>
         </member>
@@ -1324,6 +1324,14 @@
             </summary>
             <param name="newDeviceId">New Id that should be used</param>
             <returns></returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.CountlyBase.RecordMetrics(System.Collections.Generic.IDictionary{System.String,System.String})">
+            <summary>
+            Sends the device metrics without a session, for example after an update of the app, so that the profile of the user
+            and the metric reports get the new values. While consent is required, it needs the "Sessions" consent. Ignored in
+            backend mode.
+            </summary>
+            <param name="metricOverride">metrics that replace the ones the SDK collects or got in the config, for this call only; an entry without a key or a value is ignored</param>
         </member>
         <member name="M:CountlySDK.CountlyCommon.CountlyBase.ChangeServerUrl(System.String)">
             <summary>
@@ -1679,6 +1687,11 @@
             Maximum size of all values in our key-value pairs
             </summary>
         </member>
+        <member name="P:CountlySDK.CountlyCommon.Entities.CountlyConfigBase.MaxValueSizePicture">
+            <summary>
+            Maximum length of the user picture URL, "Countly.UserDetails.Picture". A longer one is cut. A value below 1 is ignored
+            </summary>
+        </member>
         <member name="F:CountlySDK.CountlyCommon.Entities.CountlyConfigBase.MaxSegmentationValues">
             <summary>
             Max amount of custom (dev provided) segmentation in one event
@@ -1712,6 +1725,22 @@
         <member name="F:CountlySDK.CountlyCommon.Entities.CountlyConfigBase.RequestQueueMaxSize">
             <summary>
             Maximum request queue size
+            </summary>
+        </member>
+        <member name="F:CountlySDK.CountlyCommon.Entities.CountlyConfigBase.RequestTimeoutDuration">
+            <summary>
+            Seconds a request waits for the server, 0 for the default of the platform
+            </summary>
+        </member>
+        <member name="F:CountlySDK.CountlyCommon.Entities.CountlyConfigBase.RequestDropAgeHours">
+            <summary>
+            Requests older than this many hours are dropped, 0 keeps every request
+            </summary>
+        </member>
+        <member name="F:CountlySDK.CountlyCommon.Entities.CountlyConfigBase.ignoredValues">
+            <summary>
+            A warning for each value that a method of this class ignored. The init logs and counts them, as the log listener and
+            the health check work only from then on
             </summary>
         </member>
         <member name="F:CountlySDK.CountlyCommon.Entities.CountlyConfigBase.enableABTestingAutoEnroll">
@@ -1779,6 +1808,23 @@
             With "EnableTempConsentMode" it also limits what waits in memory for the answer of the user, the oldest is dropped
             </summary>
             <param name="requestQueueMaxSize">new request queue size</param> 
+            <returns>Config for the call chaining</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.Entities.CountlyConfigBase.SetRequestTimeoutDuration(System.Int32)">
+            <summary>
+            Sets how long a request waits for the server. A request without an answer after this time counts as failed, and is
+            sent again later. The default is 60 seconds, and 100 seconds in the .NET Framework builds
+            </summary>
+            <param name="seconds">time in seconds; a value below 1 is ignored</param>
+            <returns>Config for the call chaining</returns>
+        </member>
+        <member name="M:CountlySDK.CountlyCommon.Entities.CountlyConfigBase.SetRequestDropAgeHours(System.Int32)">
+            <summary>
+            Drops a request that could not be sent for this many hours, instead of sending it. By default every request is kept.
+            The drop age of the SDK behavior settings wins over this value. Not used in backend mode, where the app gives the time
+            of the data
+            </summary>
+            <param name="hours">age in hours, 0 keeps every request; a value below 0 is ignored</param>
             <returns>Config for the call chaining</returns>
         </member>
         <member name="M:CountlySDK.CountlyCommon.Entities.CountlyConfigBase.SetEventQueueSizeToSend(System.Int32)">

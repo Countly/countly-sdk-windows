@@ -36,7 +36,7 @@ using static CountlySDK.CountlyCommon.CountlyBase;
 
 namespace CountlySDK.Helpers
 {
-    internal class UtilityHelper
+    internal static class UtilityHelper
     {
         // .NET Framework escapes only texts of less than 65,520 characters
         private const int MaxEscapeLength = 30000;
@@ -145,7 +145,7 @@ namespace CountlySDK.Helpers
                 } catch (Exception ex) {
                     // A faulty listener must never break the SDK. Only surface the failure when
                     // console logging is on, so a broken listener stays silent in the release
-                    // scenario this feature exists for (flag off => no console output).
+                    // scenario this feature exists for (no console output while the flag is off).
                     if (Countly.IsLoggingEnabled) {
                         System.Diagnostics.Debug.WriteLine("[UtilityHelper] CountlyLogging: log listener threw: " + ex);
                     }
@@ -460,40 +460,36 @@ namespace CountlySDK.Helpers
         /// <returns>the stack trace within the limits, null when none was given</returns>
         internal static string ManipulateStackTrace(string stackTrace, int maxStackTraceLinesPerThread, int maxStackTraceLineLength, string area = null)
         {
-            string result = null;
-            if (!string.IsNullOrEmpty(stackTrace)) {
-                string[] lines = stackTrace.Split('\n');
-                bool cut = false;
+            if (string.IsNullOrEmpty(stackTrace)) {
+                return null;
+            }
 
-                int limit = lines.Length;
+            string[] lines = stackTrace.Split('\n');
+            int limit = Math.Min(lines.Length, maxStackTraceLinesPerThread);
+            bool cut = limit < lines.Length;
+            StringBuilder result = new StringBuilder();
 
-                if (limit > maxStackTraceLinesPerThread) {
-                    limit = maxStackTraceLinesPerThread;
+            for (int i = 0; i < limit; ++i) {
+                string line = lines[i];
+
+                if (line.Length > maxStackTraceLineLength) {
+                    line = Cut(line, maxStackTraceLineLength);
                     cut = true;
                 }
 
-                for (int i = 0; i < limit; ++i) {
-                    string line = lines[i];
+                result.Append(line);
 
-                    if (line.Length > maxStackTraceLineLength) {
-                        line = Cut(line, maxStackTraceLineLength);
-                        cut = true;
-                    }
-
-                    if (i + 1 != limit) {
-                        line += '\n';
-                    }
-
-                    result += line;
-                }
-
-                if (cut) {
-                    UtilityHelper.CountlyLogging("[UtilityHelper] ManipulateStackTrace : The stack trace is longer than " + maxStackTraceLinesPerThread + " lines of " + maxStackTraceLineLength + " characters, it is cut.", LogLevel.WARNING);
-                    ModuleHealthCheck.Track("w205", area);
+                if (i + 1 != limit) {
+                    result.Append('\n');
                 }
             }
 
-            return result;
+            if (cut) {
+                UtilityHelper.CountlyLogging("[UtilityHelper] ManipulateStackTrace : The stack trace is longer than " + maxStackTraceLinesPerThread + " lines of " + maxStackTraceLineLength + " characters, it is cut.", LogLevel.WARNING);
+                ModuleHealthCheck.Track("w205", area);
+            }
+
+            return limit > 0 ? result.ToString() : null;
         }
     }
 }

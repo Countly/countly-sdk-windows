@@ -21,7 +21,7 @@ namespace CountlySDK.Entities
             if (Content == null) { return -1; }
             if (other.Content == null) { return 1; }
 
-            return Content.CompareTo(other.Content);
+            return string.Compare(Content, other.Content, StringComparison.CurrentCulture);
         }
     }
 }

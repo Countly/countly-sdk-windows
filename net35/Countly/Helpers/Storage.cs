@@ -43,7 +43,7 @@ namespace CountlySDK.Helpers
         public static Storage Instance { get { return instance; } }
         //-------------SINGLETON-----------------
 
-        private string customDataPath = null;
+        private string customDataPath;
 
         private string Path
         {
@@ -90,7 +90,7 @@ namespace CountlySDK.Helpers
                     }
                 } catch (Exception ex) {
                     success = false;
-                    UtilityHelper.CountlyLogging("[Storage] SaveToFile, save countly data failed. " + ex.ToString(), LogLevel.ERROR);
+                    UtilityHelper.CountlyLogging("[Storage] SaveToFile, save countly data failed. " + ex, LogLevel.ERROR);
                     ModuleHealthCheck.Track("e501");
                 }
                 return success;
@@ -124,7 +124,7 @@ namespace CountlySDK.Helpers
                         file.Close();
                     }
                 } catch (Exception ex) {
-                    UtilityHelper.CountlyLogging("[Storage] LoadFromFile, countly queue lost." + ex.ToString(), LogLevel.ERROR);
+                    UtilityHelper.CountlyLogging("[Storage] LoadFromFile, countly queue lost." + ex, LogLevel.ERROR);
                     ModuleHealthCheck.Track("e503");
                 }
             }
@@ -144,7 +144,7 @@ namespace CountlySDK.Helpers
                     File.Delete(Path + @"\" + filename);
                 }
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("[Storage] DeleteFile." + ex.ToString());
+                UtilityHelper.CountlyLogging("[Storage] DeleteFile." + ex);
             }
         }
 

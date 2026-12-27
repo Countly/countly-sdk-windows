@@ -147,7 +147,7 @@ namespace TestProject_common
         /// <returns>the config</returns>
         private static CountlyConfig Config()
         {
-            return new CountlyConfig() { appKey = "parity-app-key", appVersion = "1.0", developerProvidedDeviceId = "parity-device-001" };
+            return new CountlyConfig { appKey = "parity-app-key", appVersion = "1.0", developerProvidedDeviceId = "parity-device-001" };
         }
 
         /// <summary>

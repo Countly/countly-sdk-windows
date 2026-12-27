@@ -26,10 +26,12 @@ internal sealed class MD5Core
 
     public static byte[] GetHash(string input, Encoding encoding)
     {
-        if (null == input)
+        if (null == input) {
             throw new System.ArgumentNullException("input", "Unable to calculate hash over null input data");
-        if (null == encoding)
+        }
+        if (null == encoding) {
             throw new System.ArgumentNullException("encoding", "Unable to calculate hash over a string without a default encoding. Consider using the GetHash(string) overload to use UTF8 Encoding");
+        }
 
         byte[] target = encoding.GetBytes(input);
 
@@ -43,8 +45,9 @@ internal sealed class MD5Core
 
     public static string GetHashString(byte[] input)
     {
-        if (null == input)
+        if (null == input) {
             throw new System.ArgumentNullException("input", "Unable to calculate hash over null input data");
+        }
 
         string retval = BitConverter.ToString(GetHash(input));
         retval = retval.Replace("-", "");
@@ -54,10 +57,12 @@ internal sealed class MD5Core
 
     public static string GetHashString(string input, Encoding encoding)
     {
-        if (null == input)
+        if (null == input) {
             throw new System.ArgumentNullException("input", "Unable to calculate hash over null input data");
-        if (null == encoding)
+        }
+        if (null == encoding) {
             throw new System.ArgumentNullException("encoding", "Unable to calculate hash over a string without a default encoding. Consider using the GetHashString(string) overload to use UTF8 Encoding");
+        }
 
         byte[] target = encoding.GetBytes(input);
 
@@ -71,8 +76,9 @@ internal sealed class MD5Core
 
     public static byte[] GetHash(byte[] input)
     {
-        if (null == input)
+        if (null == input) {
             throw new System.ArgumentNullException("input", "Unable to calculate hash over null input data");
+        }
 
         //Intitial values defined in RFC 1321
         ABCDStruct abcd = new ABCDStruct();
@@ -126,12 +132,8 @@ internal sealed class MD5Core
     }
 
     // Performs a single block transform of MD5 for a given set of ABCD inputs
-    /* If implementing your own hashing framework, be sure to set the initial ABCD correctly according to RFC 1321:
-    //    A = 0x67452301;
-    //    B = 0xefcdab89;
-    //    C = 0x98badcfe;
-    //    D = 0x10325476;
-    */
+    // If implementing your own hashing framework, be sure to set the initial ABCD correctly according to RFC 1321:
+    // A is 0x67452301, B is 0xefcdab89, C is 0x98badcfe and D is 0x10325476
     internal static void GetHashBlock(byte[] input, ref ABCDStruct ABCDValue, int ibStart)
     {
         uint[] temp = Converter(input, ibStart);
@@ -212,7 +214,6 @@ internal sealed class MD5Core
         ABCDValue.B = unchecked(b + ABCDValue.B);
         ABCDValue.C = unchecked(c + ABCDValue.C);
         ABCDValue.D = unchecked(d + ABCDValue.D);
-        return;
     }
 
     //Manually unrolling these equations nets us a 20% performance improvement
@@ -255,8 +256,9 @@ internal sealed class MD5Core
     //Convert input array into array of UInts
     private static uint[] Converter(byte[] input, int ibStart)
     {
-        if (null == input)
+        if (null == input) {
             throw new System.ArgumentNullException("input", "Unable convert null array to array of uInts");
+        }
 
         uint[] result = new uint[16];
 

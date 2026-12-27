@@ -99,7 +99,7 @@ namespace CountlySDK
             } catch (WebException wex) {
                 // GetResponse() throws on 4xx/5xx. Recover the real status code and body from
                 // the exception's response instead of leaving responseCode at -1.
-                UtilityHelper.CountlyLogging("Encountered a WebException while making a POST request, " + wex.ToString());
+                UtilityHelper.CountlyLogging("Encountered a WebException while making a POST request, " + wex);
                 HttpWebResponse errorResponse = wex.Response as HttpWebResponse;
                 if (errorResponse != null) {
                     using (errorResponse)
@@ -111,7 +111,7 @@ namespace CountlySDK
                 }
                 return requestResult;
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("Encountered a exception while making a POST request, " + ex.ToString());
+                UtilityHelper.CountlyLogging("Encountered a exception while making a POST request, " + ex);
                 return requestResult;
             } finally {
                 if (dataStream != null) {

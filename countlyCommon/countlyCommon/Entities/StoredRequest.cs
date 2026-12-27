@@ -33,7 +33,7 @@ namespace CountlySDK.CountlyCommon.Entities
             if (Request.Equals(other.Request)) {
                 return IdMerge.CompareTo(other.IdMerge);
             }
-            return Request.CompareTo(other.Request);
+            return string.Compare(Request, other.Request, StringComparison.CurrentCulture);
         }
     }
 }

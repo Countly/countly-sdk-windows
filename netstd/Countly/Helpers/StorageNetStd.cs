@@ -111,7 +111,7 @@ namespace CountlySDK.Helpers
                     }
                 } catch (Exception ex) {
                     success = false;
-                    UtilityHelper.CountlyLogging("[StorageNetStd] SaveToFile, save countly data failed." + ex.ToString(), LogLevel.ERROR);
+                    UtilityHelper.CountlyLogging("[StorageNetStd] SaveToFile, save countly data failed." + ex, LogLevel.ERROR);
                     ModuleHealthCheck.Track("e501");
                 }
                 return success;
@@ -207,7 +207,7 @@ namespace CountlySDK.Helpers
                         closeIsolatedStorageStream(file);
                     }
                 } catch (Exception ex) {
-                    UtilityHelper.CountlyLogging("[StorageNetStd] LoadFromFile, Problem while loading from file. " + ex.ToString(), LogLevel.ERROR);
+                    UtilityHelper.CountlyLogging("[StorageNetStd] LoadFromFile, Problem while loading from file. " + ex, LogLevel.ERROR);
                     ModuleHealthCheck.Track("e503");
                 }
             }
@@ -318,7 +318,7 @@ namespace CountlySDK.Helpers
                 DeleteStoredFile(filename);
                 DeleteStoredFile(JsonName(filename));
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("[StorageNetStd] DeleteFile, Problem while loading from file. " + ex.ToString());
+                UtilityHelper.CountlyLogging("[StorageNetStd] DeleteFile, Problem while loading from file. " + ex);
             }
         }
 

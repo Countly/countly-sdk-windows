@@ -7,7 +7,7 @@ using System.Text;
 
 namespace CountlySDK.Helpers
 {
-    internal class DeviceIdHelper
+    internal static class DeviceIdHelper
     {
         internal static string GenerateId()
         {
@@ -24,7 +24,7 @@ namespace CountlySDK.Helpers
 
             StringBuilder s = new StringBuilder();
             foreach (byte b in bs) {
-                s.Append(b.ToString("x2").ToLower());
+                s.Append(b.ToString("x2"));
             }
 
             return s.ToString();
@@ -47,7 +47,7 @@ namespace CountlySDK.Helpers
 
                 return s.ToString();
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("DeviceIdHelper, problem while getting cpu id." + ex.ToString());
+                UtilityHelper.CountlyLogging("DeviceIdHelper, problem while getting cpu id." + ex);
 
                 return null;
             }
@@ -88,7 +88,7 @@ namespace CountlySDK.Helpers
 
                 return volumeSerialNumber;
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("DeviceIdHelper, problem while getting disk serial number." + ex.ToString());
+                UtilityHelper.CountlyLogging("DeviceIdHelper, problem while getting disk serial number." + ex);
                 return null;
             }
         }
@@ -102,7 +102,7 @@ namespace CountlySDK.Helpers
                     serialNumber = (string)mo["SerialNumber"];
                 }
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("DeviceIdHelper, problem while getting serial number." + ex.ToString());
+                UtilityHelper.CountlyLogging("DeviceIdHelper, problem while getting serial number." + ex);
             }
 
             return serialNumber;
@@ -113,7 +113,7 @@ namespace CountlySDK.Helpers
             try {
                 return Environment.UserName;
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("DeviceIdHelper, problem while getting windows username." + ex.ToString());
+                UtilityHelper.CountlyLogging("DeviceIdHelper, problem while getting windows username." + ex);
 
                 return null;
             }
@@ -133,7 +133,7 @@ namespace CountlySDK.Helpers
                     }
                 }
             } catch (Exception ex) {
-                UtilityHelper.CountlyLogging("DeviceIdHelper, problem while getting mac adress." + ex.ToString());
+                UtilityHelper.CountlyLogging("DeviceIdHelper, problem while getting mac adress." + ex);
             }
 
             return chosenMacAddress;

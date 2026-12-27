@@ -117,7 +117,7 @@ namespace CountlySDK.CountlyCommon
 
         public void Dispose()
         {
-            // Standard disposal entry point (satisfies CA1001 for the owned System.Threading.Timer);
+            // Standard disposal entry point, which satisfies CA1001 for the owned System.Threading.Timer:
             // ExitContentZone stops polling and disposes the timer.
             ExitContentZone();
         }

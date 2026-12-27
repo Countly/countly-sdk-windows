@@ -10,8 +10,8 @@ namespace TestProject_common
     // .github/scripts/countly_stand_in_server.py, since some tests wait until their requests are delivered.
     public static class ServerInfo
     {
-        public const String serverURL = "http://127.0.0.1:18080";
-        public const String appKey = "APP_KEY";
-        public const String appVersion = "1.0";
+        public static String serverURL => "http://127.0.0.1:18080";
+        public static String appKey => "APP_KEY";
+        public static String appVersion => "1.0";
     }
 }

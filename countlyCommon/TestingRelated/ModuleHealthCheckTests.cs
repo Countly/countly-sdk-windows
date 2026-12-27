@@ -201,7 +201,7 @@ namespace TestProject_common
         /// <summary>Health check is sent to /i, after the SBS (method=sc) request, off-queue (no rr).</summary>
         public void HealthCheck_SentToI_AfterSbs_OffQueue()
         {
-            MockHttpServer server = new MockHttpServer((body) => "{\"result\":\"Success\"}");
+            MockHttpServer server = new MockHttpServer(_ => "{\"result\":\"Success\"}");
             CountlyConfig cc = TestHelper.GetConfig();
             cc.serverUrl = server.Url;
             Countly.Instance.Init(cc).Wait();
@@ -222,7 +222,7 @@ namespace TestProject_common
         /// <summary>Payload carries metrics (only _app_version) and an hc object with all six keys.</summary>
         public void HealthCheck_Payload_HasMetricsAndAllHcKeys()
         {
-            MockHttpServer server = new MockHttpServer((body) => "{\"result\":\"Success\"}");
+            MockHttpServer server = new MockHttpServer(_ => "{\"result\":\"Success\"}");
             CountlyConfig cc = TestHelper.GetConfig();
             cc.serverUrl = server.Url;
             Countly.Instance.Init(cc).Wait();
@@ -250,7 +250,7 @@ namespace TestProject_common
         /// <summary>DisableHealthCheck suppresses the request.</summary>
         public void HealthCheck_Disabled_NoRequest()
         {
-            MockHttpServer server = new MockHttpServer((body) => "{\"result\":\"Success\"}");
+            MockHttpServer server = new MockHttpServer(_ => "{\"result\":\"Success\"}");
             CountlyConfig cc = TestHelper.GetConfig();
             cc.serverUrl = server.Url;
             cc.DisableHealthCheck();
@@ -264,7 +264,7 @@ namespace TestProject_common
         /// <summary>Backend mode suppresses the request.</summary>
         public void HealthCheck_BackendMode_NoRequest()
         {
-            MockHttpServer server = new MockHttpServer((body) => "{\"result\":\"Success\"}");
+            MockHttpServer server = new MockHttpServer(_ => "{\"result\":\"Success\"}");
             CountlyConfig cc = TestHelper.GetConfig();
             cc.serverUrl = server.Url;
             cc.EnableBackendMode();
@@ -340,7 +340,7 @@ namespace TestProject_common
         /// <summary>Only one health check is sent per lifecycle (one-shot).</summary>
         public void HealthCheck_OneShot_NoSecondSend()
         {
-            MockHttpServer server = new MockHttpServer((body) => "{\"result\":\"Success\"}");
+            MockHttpServer server = new MockHttpServer(_ => "{\"result\":\"Success\"}");
             CountlyConfig cc = TestHelper.GetConfig();
             cc.serverUrl = server.Url;
             Countly.Instance.Init(cc).Wait();

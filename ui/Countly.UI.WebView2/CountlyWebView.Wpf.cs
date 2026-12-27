@@ -51,7 +51,7 @@ namespace CountlySDK.UI
             WebView2WidgetHost adapter = new WebView2WidgetHost(webView, host, surface);
             FeedbackWidgetPresenter presenter = new FeedbackWidgetPresenter(adapter, CountlySDK.Countly.Instance.Feedback(), onClosed);
 
-            host.Loaded += async (_, __) => {
+            host.Loaded += async (_, _) => {
                 try {
                     await adapter.InitializeAsync();
                     await presenter.StartAsync(widget);

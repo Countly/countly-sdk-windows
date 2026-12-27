@@ -38,7 +38,7 @@ namespace TestProject_common
         /// </summary>
         public void DownloadKeys_ManualDownload_CNR()
         {
-            RemoteConfigDownloadFlow((config) => { }, () => Countly.Instance.RemoteConfig().DownloadKeys().Wait());
+            RemoteConfigDownloadFlow(_ => { }, () => Countly.Instance.RemoteConfig().DownloadKeys().Wait());
 
         }
 
@@ -397,7 +397,7 @@ namespace TestProject_common
 
         private void RemoteConfigDownloadFlow(Action<CountlyConfig> configSetter, Action runnable = null, bool expectDownload = true, int calledTimesExpected = 1)
         {
-            IDictionary<string, object> expectedRcValues = new Dictionary<string, object>() {
+            IDictionary<string, object> expectedRcValues = new Dictionary<string, object> {
                 {"rc_1", 1 },
                 {"rc_2", "2" },
                 {"rc_3", false },

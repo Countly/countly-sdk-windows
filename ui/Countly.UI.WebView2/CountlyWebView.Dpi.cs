@@ -20,7 +20,7 @@ namespace CountlySDK.UI
         // per-monitor DPI awareness (manifest or a module initializer) — see docs.
         internal static void EnsurePerMonitorDpiAware()
         {
-            try { SetProcessDpiAwarenessContext(PerMonitorAwareV2); } catch { }
+            try { SetProcessDpiAwarenessContext(PerMonitorAwareV2); } catch { /* older Windows versions do not have it */ }
         }
 
         [DllImport("user32.dll")]

@@ -16,7 +16,7 @@ namespace Countly.UI.WebView2.Tests
         [Fact]
         public void GetAvailableFeedbackWidgets_FetchesAndParses()
         {
-            using LocalMockServer server = new LocalMockServer((rawUrl, body) =>
+            using LocalMockServer server = new LocalMockServer((_, body) =>
                 body != null && body.Contains("method=feedback")
                     ? "{\"result\":[{\"_id\":\"w1\",\"type\":\"nps\",\"name\":\"N\",\"tg\":[]}]}"
                     : null);
@@ -35,7 +35,7 @@ namespace Countly.UI.WebView2.Tests
         [Fact]
         public void GetFeedbackWidgetData_HitsSurveyEndpointAndParses()
         {
-            using LocalMockServer server = new LocalMockServer((rawUrl, body) =>
+            using LocalMockServer server = new LocalMockServer((rawUrl, _) =>
                 rawUrl.Contains("/o/surveys/") ? "{\"name\":\"My NPS\"}" : null);
 
             CountlySDK.Countly.Halt();
@@ -57,7 +57,7 @@ namespace Countly.UI.WebView2.Tests
         [Fact]
         public void ReportFeedbackWidgetManually_UploadsNpsEventWithWidgetSegmentation()
         {
-            using LocalMockServer server = new LocalMockServer((rawUrl, body) => "{\"result\":\"success\"}");
+            using LocalMockServer server = new LocalMockServer((_, body) => "{\"result\":\"success\"}");
 
             CountlySDK.Countly.Halt();
             CountlySDK.Countly.Instance.Init(new CountlyConfig { serverUrl = server.Url, appKey = "APP_KEY", appVersion = "1.0" }).Wait();

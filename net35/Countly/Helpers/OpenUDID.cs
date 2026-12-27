@@ -20,7 +20,7 @@ namespace CountlySDK.Helpers
                             bs = _md5.ComputeHash(bs);
                             StringBuilder s = new StringBuilder();
                             foreach (byte b in bs) {
-                                s.Append(b.ToString("x2").ToLower());
+                                s.Append(b.ToString("x2"));
                             }
 
                             _cachedValue = s.ToString();

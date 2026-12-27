@@ -130,7 +130,7 @@
 * Added a new function "SetId(newDeviceId)" for managing device ID changes according to the device ID Type.
 * Added a new configuration function "addCustomNetworkRequestHeaders(IDictionary<string, string>)" to add custom request headers to each request.
 * Added support for parameter tamper protection:
-    * Added a new configuration function "SetParamaterTamperingProtectionSalt(string)" to provide salt value for checksums.
+  * Added a new configuration function "SetParamaterTamperingProtectionSalt(string)" to provide salt value for checksums.
 
 * Mitigated an issue where changing to same ID was permitted. 
 * Mitigated an issue where internal limits were not applied to error names.
@@ -142,15 +142,15 @@
 
 ## 24.1.0
 * New BackendMode features added and accesible through "Countly.Instance.BackendMode()" interface:
-    * "ChangeDeviceIdWithMerge"
-    * "RecordUserProperties"
-    * "RecordException"
-    * "RecordDirectRequest"
-    * "EndSession"
-    * "UpdateSession"
-    * "BeginSession"
-    * "StopView"
-    * "StartView"
+  * "ChangeDeviceIdWithMerge"
+  * "RecordUserProperties"
+  * "RecordException"
+  * "RecordDirectRequest"
+  * "EndSession"
+  * "UpdateSession"
+  * "BeginSession"
+  * "StopView"
+  * "StartView"
 
 * Metric override is added and accessible through "CountlyConfig.SetMetricOverride()"
 * "cpuId" and "multipleFields" device id generation methods are deprecated from Net Framework 3.5 and 4.5 versions
@@ -158,11 +158,11 @@
 ## 23.12.0
 * Backend mode added and accesible through "Countly.Instance.BackendMode()" interface
 * The following methods added to the "CountlyConfig":
-    * "EnableBackendMode" function added to enable backend mode
-    * "SetMaxRequestQueueSize" to change maximum request queue size, can be used only with backend mode for now
-    * "SetMaxRequestQueueSize" to change maximum event queue size, can be used only with backend mode for now
-    * "SetBackendModeAppEQSizeToSend" to change backend mode per app event cache maximum size
-    * "SetBackendModeServerEQSizeToSend" to change backend mode global event cache maximum size
+  * "EnableBackendMode" function added to enable backend mode
+  * "SetMaxRequestQueueSize" to change maximum request queue size, can be used only with backend mode for now
+  * "SetMaxRequestQueueSize" to change maximum event queue size, can be used only with backend mode for now
+  * "SetBackendModeAppEQSizeToSend" to change backend mode per app event cache maximum size
+  * "SetBackendModeServerEQSizeToSend" to change backend mode global event cache maximum size
 
 ## 23.02.0
 * !! Major breaking change !! Explicit support (and an SDK flavor) for "Portable Class Library Profile 259 (.NETFramework 4.5, Windows 8.0, WindowsPhone 8.0, WindowsPhoneApp 8.1)" has been removed.

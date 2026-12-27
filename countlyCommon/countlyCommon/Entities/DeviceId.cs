@@ -28,7 +28,7 @@ namespace CountlySDK.CountlyCommon.Entities
 
         internal int Type()
         {
-            int type = 9;
+            int type;
             switch (deviceIdMethod) {
                 case DeviceBase.DeviceIdMethodInternal.cpuId:
                     type = 1;
@@ -46,6 +46,7 @@ namespace CountlySDK.CountlyCommon.Entities
                     type = 0;
                     break;
                 default:
+                    type = 9;
                     break;
             }
 
@@ -58,7 +59,7 @@ namespace CountlySDK.CountlyCommon.Entities
                 if (deviceId == null) { return -1; }
                 if (other.deviceId == null) { return 1; }
                 if (!deviceId.Equals(other.deviceId)) {
-                    return deviceId.CompareTo(other.deviceId);
+                    return string.Compare(deviceId, other.deviceId, StringComparison.CurrentCulture);
                 }
             }
 

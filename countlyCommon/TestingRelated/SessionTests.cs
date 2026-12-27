@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Web;
 using CountlySDK;
 using CountlySDK.CountlyCommon.Entities;
@@ -841,7 +842,7 @@ namespace TestProject_common
         /// <summary>
         /// It validates 'SessionBegin' method.
         /// </summary>
-        public async void TestSessionBegin()
+        public async Task TestSessionBegin()
         {
             CountlyConfig cc = new CountlyConfig {
                 serverUrl = "https://try.count.ly",
@@ -864,7 +865,7 @@ namespace TestProject_common
         /// <summary>
         /// It validates 'SessionBegin' method with location values.
         /// </summary>
-        public async void TestSessionBeginWithLocation()
+        public async Task TestSessionBeginWithLocation()
         {
             CountlyConfig cc = new CountlyConfig {
                 serverUrl = "https://try.count.ly",
@@ -894,7 +895,7 @@ namespace TestProject_common
         /// <summary>
         /// It validates 'SessionBegin' method with location disable.
         /// </summary>
-        public async void TestSessionBeginWithLocationDisabled()
+        public async Task TestSessionBeginWithLocationDisabled()
         {
             CountlyConfig cc = new CountlyConfig {
                 serverUrl = "https://try.count.ly",
@@ -920,7 +921,7 @@ namespace TestProject_common
         /// <summary>
         /// It validates 'SessionBegin' method with no location consent.
         /// </summary>
-        public async void TestSessionBeginWithoutLocationConsent()
+        public async Task TestSessionBeginWithoutLocationConsent()
         {
             CountlyConfig cc = new CountlyConfig {
                 serverUrl = "https://try.count.ly",
@@ -953,7 +954,7 @@ namespace TestProject_common
         /// <summary>
         /// It validates 'SessionUpdate' method.
         /// </summary>
-        public async void TestSessionUpdate()
+        public async Task TestSessionUpdate()
         {
             CountlyConfig cc = new CountlyConfig {
                 serverUrl = "https://try.count.ly",
@@ -978,7 +979,7 @@ namespace TestProject_common
         /// <summary>
         /// It validates 'SessionEnd' method.
         /// </summary>
-        public async void TestSessionEnd()
+        public async Task TestSessionEnd()
         {
             CountlyConfig cc = new CountlyConfig {
                 serverUrl = "https://try.count.ly",

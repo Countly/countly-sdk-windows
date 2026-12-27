@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using System.Threading;
 using CountlySDK;
 using CountlySDK.CountlyCommon.Entities;
@@ -35,7 +36,7 @@ namespace TestProject_common
         }
 
         [Fact]
-        public async void BasicDeviceID()
+        public async Task BasicDeviceID()
         {
             DeviceId deviceId = await Countly.Instance.DeviceData.GetDeviceId();
             string dId = deviceId.deviceId;
@@ -45,7 +46,7 @@ namespace TestProject_common
         }
 
         [Fact]
-        public async void ChengeDeviceIDNoMerge()
+        public async Task ChengeDeviceIDNoMerge()
         {
             bool res;
             res = await Countly.RecordEvent("Some event user1", 123);
@@ -69,10 +70,8 @@ namespace TestProject_common
         }
 
         [Fact]
-        public async void ChengeDeviceIDNoMergeMultiple()
+        public async Task ChengeDeviceIDNoMergeMultiple()
         {
-            bool res;
-
             DeviceId deviceId = await Countly.Instance.DeviceData.GetDeviceId();
             string dId = deviceId.deviceId;
             Assert.NotNull(dId);
@@ -81,19 +80,19 @@ namespace TestProject_common
             string newId = "qweqwe";
 
             await Countly.Instance.ChangeDeviceId(newId + "1", false);
-            res = await Countly.RecordEvent("Some event user2", 123);
+            await Countly.RecordEvent("Some event user2", 123);
             await Countly.Instance.ChangeDeviceId(newId + "2", false);
-            res = await Countly.RecordEvent("Some event user2", 123);
+            await Countly.RecordEvent("Some event user2", 123);
             await Countly.Instance.ChangeDeviceId(newId + "3", false);
-            res = await Countly.RecordEvent("Some event user2", 123);
+            await Countly.RecordEvent("Some event user2", 123);
             await Countly.Instance.ChangeDeviceId(newId + "4", false);
 
-            res = await Countly.RecordEvent("Some event user2", 123);
+            bool res = await Countly.RecordEvent("Some event user2", 123);
             Assert.True(res);
         }
 
         [Fact]
-        public async void ChengeDeviceIDWithMerge()
+        public async Task ChengeDeviceIDWithMerge()
         {
             bool res;
             res = await Countly.RecordEvent("Some event user1", 123);
@@ -116,10 +115,8 @@ namespace TestProject_common
         }
 
         [Fact]
-        public async void ChengeDeviceIDWithMergeMultiple()
+        public async Task ChengeDeviceIDWithMergeMultiple()
         {
-            bool res;
-
             DeviceId deviceId = await Countly.Instance.DeviceData.GetDeviceId();
             string dId = deviceId.deviceId;
             Assert.NotNull(dId);
@@ -128,19 +125,19 @@ namespace TestProject_common
             string newId = "qweqwe";
 
             await Countly.Instance.ChangeDeviceId(newId + "1", true);
-            res = await Countly.RecordEvent("Some event user2", 123);
+            await Countly.RecordEvent("Some event user2", 123);
             await Countly.Instance.ChangeDeviceId(newId + "2", true);
-            res = await Countly.RecordEvent("Some event user2", 123);
+            await Countly.RecordEvent("Some event user2", 123);
             await Countly.Instance.ChangeDeviceId(newId + "3", true);
-            res = await Countly.RecordEvent("Some event user2", 123);
+            await Countly.RecordEvent("Some event user2", 123);
             await Countly.Instance.ChangeDeviceId(newId + "4", true);
 
-            res = await Countly.RecordEvent("Some event user2", 123);
+            bool res = await Countly.RecordEvent("Some event user2", 123);
             Assert.True(res);
         }
 
         [Fact]
-        public async void SettingUserDetailsSingle()
+        public async Task SettingUserDetailsSingle()
         {
             CountlyUserDetails cud = Countly.UserDetails;
             cud.Name = "George";
@@ -151,7 +148,7 @@ namespace TestProject_common
         }
 
         [Fact]
-        public async void SettingUserDetailsMultiple()
+        public async Task SettingUserDetailsMultiple()
         {
             CountlyUserDetails cud = Countly.UserDetails;
             for (int a = 0; a < 2; a++) {
@@ -176,43 +173,43 @@ namespace TestProject_common
         [Fact]
         // expects the real server to turn the picture down, which the stand-in server CI uses does not do
         [Trait("Category", "RealServer")]
-        public async void UploadingUserPicture()
+        public async Task UploadingUserPicture()
         {
             CountlyUserDetails cud = Countly.UserDetails;
             cud.Name = "PinocioWithARealImage";
 
-            bool res = await Countly.Instance.Upload();
+            await Countly.Instance.Upload();
 
             //todo, test is succeeding, but not really uploading
             // update, uploading picture will not work anymore
             // this test will always fail
             MemoryStream ms = TestHelper.MemoryStreamRead(TestHelper.testDataLocation + "\\sample_image.png");
 
-            res = await Countly.Instance.UploadUserPicture(ms);
+            bool res = await Countly.Instance.UploadUserPicture(ms);
             Assert.False(res);
         }
 
         [Fact]
-        public async void SetLocationSimple()
+        public async Task SetLocationSimple()
         {
             String loc = "63.445821, 10.898868";
-            bool res = await Countly.Instance.SetLocation(loc);
+            await Countly.Instance.SetLocation(loc);
         }
 
         [Fact]
-        public async void DisableLocationSimple()
+        public async Task DisableLocationSimple()
         {
-            bool res = await Countly.Instance.DisableLocation();
+            await Countly.Instance.DisableLocation();
         }
 
         [Fact]
-        public async void SimpleView()
+        public async Task SimpleView()
         {
-            bool res = await Countly.Instance.RecordView("SampleViewName");
+            await Countly.Instance.RecordView("SampleViewName");
         }
 
         [Fact]
-        public async void MultipleExceptions()
+        public async Task MultipleExceptions()
         {
             bool res;
 
@@ -249,7 +246,7 @@ namespace TestProject_common
         }
 
         [Fact]
-        public async void MultipleEvents()
+        public async Task MultipleEvents()
         {
             bool res;
             res = await Countly.RecordEvent("Some event0");
@@ -269,13 +266,14 @@ namespace TestProject_common
             segm.Add("anotherKey", "SomeOtherValue");
 
             res = await Countly.RecordEvent("Some event4", 123, 456, segm);
+            Assert.True(res);
 
             res = await Countly.RecordEvent("Some event5", 123, 456, 42.54, segm);
             Assert.True(res);
         }
 
         [Fact]
-        public async void VeryLargeEventName()
+        public async Task VeryLargeEventName()
         {
             bool res;
             int steps = 10;
@@ -290,7 +288,7 @@ namespace TestProject_common
         }
 
         [Fact]
-        public async void VeryLargeException()
+        public async Task VeryLargeException()
         {
             bool res;
             int steps = 10;

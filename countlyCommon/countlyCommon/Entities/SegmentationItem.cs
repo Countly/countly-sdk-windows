@@ -84,13 +84,13 @@ namespace CountlySDK
             if (!(Key == null && other.Key == null)) {
                 if (Key == null) { return -1; }
                 if (other.Key == null) { return 1; }
-                if (!Key.Equals(other.Key)) { return Key.CompareTo(other.Key); }
+                if (!Key.Equals(other.Key)) { return string.Compare(Key, other.Key, StringComparison.CurrentCulture); }
             }
 
             if (!(Value == null && other.Value == null)) {
                 if (Value == null) { return -1; }
                 if (other.Value == null) { return 1; }
-                if (!Value.Equals(other.Value)) { return Value.CompareTo(other.Value); }
+                if (!Value.Equals(other.Value)) { return string.Compare(Value, other.Value, StringComparison.CurrentCulture); }
             }
 
             return IsJson.CompareTo(other.IsJson);

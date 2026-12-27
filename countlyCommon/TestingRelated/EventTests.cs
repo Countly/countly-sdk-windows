@@ -164,7 +164,7 @@ namespace TestProject_common
         /// <summary>
         /// It validates the limits key, value and segmentation of an event.
         /// </summary>
-        public async void TestEventLimits()
+        public async Task TestEventLimits()
         {
             CountlyConfig cc = TestHelper.CreateConfig();
             cc.MaxKeyLength = 4;
@@ -259,7 +259,7 @@ namespace TestProject_common
         /// <summary>
         /// It validates that segmentation cannot have same keys
         /// </summary>
-        public async void TestEventSameSegmentationKey()
+        public async Task TestEventSameSegmentationKey()
         {
             CountlyConfig cc = TestHelper.CreateConfig();
 
@@ -293,7 +293,7 @@ namespace TestProject_common
         /// todo potentially flakey test
         /// </summary>
         [Fact]
-        public async void TestTimedEventsCancelationOnDeviceIdChange()
+        public async Task TestTimedEventsCancelationOnDeviceIdChange()
         {
             CountlyConfig configuration = new CountlyConfig {
                 serverUrl = _serverUrl,
@@ -435,7 +435,7 @@ namespace TestProject_common
             Assert.Equal(0, Countly.Instance.TimedEvents.Count);
 
             //Give 'event' consent
-            Countly.Instance.SetConsent(new Dictionary<ConsentFeatures, bool>() { { ConsentFeatures.Events, true } }).Wait();
+            Countly.Instance.SetConsent(new Dictionary<ConsentFeatures, bool> { { ConsentFeatures.Events, true } }).Wait();
 
             Countly.Instance.StartEvent("test_event");
             Assert.Empty(Countly.Instance.Events);
@@ -446,7 +446,7 @@ namespace TestProject_common
             Assert.Equal(2, Countly.Instance.TimedEvents.Count);
 
             //remove 'event' consent
-            Countly.Instance.SetConsent(new Dictionary<ConsentFeatures, bool>() { { ConsentFeatures.Events, false } }).Wait();
+            Countly.Instance.SetConsent(new Dictionary<ConsentFeatures, bool> { { ConsentFeatures.Events, false } }).Wait();
             Assert.Empty(Countly.Instance.Events);
             Assert.Equal(0, Countly.Instance.TimedEvents.Count);
 

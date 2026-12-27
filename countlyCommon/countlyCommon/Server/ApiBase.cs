@@ -18,8 +18,8 @@ namespace CountlySDK.CountlyCommon.Server
     {
         internal const int maxLengthForDataInUrl = 2000;
         internal const string sdkEndpoint = "/i";
-        internal string tamperingProtectionSalt = null;
-        internal IDictionary<string, string> customNetworkRequestHeaders = null;
+        internal string tamperingProtectionSalt;
+        internal IDictionary<string, string> customNetworkRequestHeaders;
         // seconds a request waits for the server, 0 for the default of the platform
         internal int requestTimeoutDuration;
         internal const int requestCompressionMinBytes = 1024;
@@ -27,9 +27,9 @@ namespace CountlySDK.CountlyCommon.Server
         internal const int requestCompressionMaxBytes = 1024 * 1024;
         internal const string requestCompressionMarker = "content_encoding=gzip";
         private readonly object requestCompressionLock = new object();
-        private bool requestCompressionEnabled = false;
-        private string gzipAcceptingServerUrl = null;
-        private bool requestCompressionBlocked = false;
+        private bool requestCompressionEnabled;
+        private string gzipAcceptingServerUrl;
+        private bool requestCompressionBlocked;
 
         public async Task<RequestResult> SendSession(string serverUrl, int rr, SessionEvent sessionEvent, string userDetails = null)
         {
@@ -290,7 +290,7 @@ namespace CountlySDK.CountlyCommon.Server
                     sb.Append(b.ToString("x2"));
 
                 }
-                data = data + "&checksum256=" + sb.ToString();
+                data = data + "&checksum256=" + sb;
                 return data;
             }
         }
