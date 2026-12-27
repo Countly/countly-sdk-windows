@@ -134,7 +134,7 @@ namespace CountlySDK
 
         internal override void InformSessionEvent()
         {
-            // only the other platforms have a session timer to inform
+            // only the .NET Standard version has a SessionStarted event
         }
 
         /// <summary>
