@@ -1018,8 +1018,8 @@ namespace TestProject_common
 
         [Fact]
         /// <summary>
-        /// After the consent, the call that removes it is the normal consent change: the session ends, the location is erased and
-        /// recording stops.
+        /// After the consent, the call that removes it is the normal consent change: the view and the session end, the location is
+        /// erased and recording stops.
         /// </summary>
         public void RemoveAllConsents_AfterTheConsent_IsTheNormalConsentChange()
         {
@@ -1032,7 +1032,8 @@ namespace TestProject_common
             Decide(false);
             Countly.RecordEvent("after_removal").Wait();
             Settle();
-            Assert.Equal(new[] { "consent", "end", "location" }, Queued());
+            Assert.Equal(new[] { "events", "consent", "end", "location" }, Queued());
+            Assert.Equal(new[] { "view Home end" }, EventNames());
             AssertConsentState(false);
             Assert.Empty(Direct());
         }
@@ -2380,7 +2381,8 @@ namespace TestProject_common
                 case "session end": Countly.Instance.SessionEnd().Wait(); break;
                 case "view": Countly.Instance.RecordView(tooLong).Wait(); break;
                 case "end of a view": Countly.Instance.RecordView(tooLong).Wait(); break;
-                case "event": Countly.RecordEvent("interrupted_event", 0).Wait(); break;
+                // not through the call for the app, which corrects a count of 0 before the line
+                case "event": Countly.Instance.RecordEventWithTrigger("interrupted_event", 0, null, null, null, null).Wait(); break;
                 case "end of a timed event": Countly.Instance.EndEvent(tooLong).Wait(); break;
                 case "crash": Countly.RecordException(tooLong).Wait(); break;
                 case "breadcrumb": Countly.Instance.AddCrashBreadCrumb(tooLong); break;

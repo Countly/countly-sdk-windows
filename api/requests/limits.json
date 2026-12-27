@@ -175,5 +175,62 @@
       "timestamp": "<masked>",
       "tz": "<masked>"
     }
+  },
+  {
+    "path": "/i",
+    "params": {
+      "app_key": "parity-app-key",
+      "av": "<masked>",
+      "device_id": "parity-device-001",
+      "dow": "<masked>",
+      "events": [
+        {
+          "count": 1,
+          "cvid": "<masked>",
+          "dow": "<masked>",
+          "hour": "<masked>",
+          "id": "<masked>",
+          "key": "negative",
+          "peid": "<masked>",
+          "sum": -1.5,
+          "timestamp": "<masked>"
+        }
+      ],
+      "hour": "<masked>",
+      "rr": "<masked>",
+      "sdk_name": "csharp-netstd",
+      "sdk_version": "<masked>",
+      "t": "0",
+      "timestamp": "<masked>",
+      "tz": "<masked>"
+    }
+  },
+  {
+    "path": "/i",
+    "params": {
+      "app_key": "parity-app-key",
+      "av": "<masked>",
+      "device_id": "parity-device-001",
+      "dow": "<masked>",
+      "events": [
+        {
+          "count": 1,
+          "cvid": "<masked>",
+          "dow": "<masked>",
+          "hour": "<masked>",
+          "id": "<masked>",
+          "key": "zero",
+          "peid": "<masked>",
+          "timestamp": "<masked>"
+        }
+      ],
+      "hour": "<masked>",
+      "rr": "<masked>",
+      "sdk_name": "csharp-netstd",
+      "sdk_version": "<masked>",
+      "t": "0",
+      "timestamp": "<masked>",
+      "tz": "<masked>"
+    }
   }
 ]

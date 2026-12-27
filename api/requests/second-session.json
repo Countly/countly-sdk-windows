@@ -191,6 +191,7 @@
           "segmentation": {
             "name": "Second",
             "segment": "Windows",
+            "start": "1",
             "visit": "1"
           },
           "timestamp": "<masked>"

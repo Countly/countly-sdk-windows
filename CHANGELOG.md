@@ -28,6 +28,12 @@
 * Events and views now carry IDs that link them to the view and the custom event before them.
 * Mitigated an issue where the server did not know that a user had given no consent. While consent is required, the SDK now sends the consent state after every init.
 * Mitigated an issue where a content zone interval of 15 seconds, set with "ContentZoneTimerInterval" or in SDK behavior settings, was ignored. 15 seconds is the smallest valid interval.
+* Mitigated an issue where only the first view after the init was marked as the first view of a session. Now the first view of every session is, and a view outside a session is not.
+* Mitigated an issue where the running view did not end when the "views" consent was removed.
+* Mitigated an issue where the breadcrumbs of a crash report were sent again with every later one.
+* Mitigated an issue where breadcrumbs added without the "crashes" consent, or before it was removed, were sent once the consent was given.
+* Mitigated an issue where a crash report could carry the breadcrumbs of the previous user after a device ID change without merge.
+* Mitigated an issue where an event with a count below 1 was sent without its name and count. A count of 1 is used now, and a negative duration is ignored.
 * Mitigated an issue where events sent by content were recorded without their duration, which left the average visible time of in-app messages and the average completion time of surveys empty.
 * Mitigated an issue where a text cut at a length limit could end with half of an emoji. On .NET Framework, recording it threw an exception, and no more data was sent until the next start. Such an emoji is now left out, and half of one in a text from the app is replaced.
 * Mitigated an issue where, on .NET Framework, data of 65,520 characters or more could not be sent. Recording such an event or crash threw an exception, such user details were dropped, and in backend mode the app crashed.

@@ -77,6 +77,22 @@ namespace TestProject_common
         }
 
         [Fact]
+        /// <summary>A key of spaces only is ignored, as an empty one is. A count below 1 and a negative duration are not used.</summary>
+        public async Task RecordEvent_InvalidValues_AreNotUsed()
+        {
+            await Countly.Instance.Init(TestHelper.CreateConfig());
+
+            Assert.False(await Countly.RecordEvent("  "));
+            await Countly.RecordEvent("event", 0, -1.5, -3, null);
+
+            CountlyEvent recorded = Assert.Single(Countly.Instance.Events);
+            Assert.Equal("event", recorded.Key);
+            Assert.Equal(1, recorded.Count);
+            Assert.Equal(-1.5, recorded.Sum);
+            Assert.Null(recorded.Duration);
+        }
+
+        [Fact]
         /// <summary>
         /// Every event has an ID and the ID of the current view, an event of the app also the ID of the one before it. Both
         /// events of a view have its ID and the ID of the view before it. A change of the device ID with merge keeps that.

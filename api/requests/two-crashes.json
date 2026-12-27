@@ -82,7 +82,7 @@
       "crash": {
         "_app_version": "1.0",
         "_error": "<masked>",
-        "_logs": "step one\nstep two",
+        "_logs": "step two",
         "_name": "second crash",
         "_nonfatal": true,
         "_online": "<masked>",

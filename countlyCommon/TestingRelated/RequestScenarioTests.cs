@@ -242,7 +242,10 @@ namespace TestProject_common
                 await Countly.Instance.EndEvent("timed");
                 Countly.UserDetails.Save();
                 await Countly.RecordException("after all", "after all\n  at the scenario", null, false);
-                await HoldingUploads(async () => await Countly.Instance.SessionEnd());
+                await HoldingUploads(async () => await Countly.Instance.SetConsent(new Dictionary<ConsentFeatures, bool> { { ConsentFeatures.Sessions, false } }));
+                // the app did not end the session, so the SDK begins the next one itself
+                await Countly.Instance.SetConsent(new Dictionary<ConsentFeatures, bool> { { ConsentFeatures.Sessions, true } });
+                await Countly.Instance.SessionEnd();
             });
         }
 
@@ -273,6 +276,8 @@ namespace TestProject_common
                 partly.Add("nothing", (string)null);
                 partly.Add("broken", double.NaN);
                 await Countly.RecordEvent("partly", 1, partly);
+                await Countly.RecordEvent("negative", -2, -1.5, -3, null);
+                await Countly.RecordEvent("zero", 0);
                 await Countly.RecordEvent("");
             });
         }
