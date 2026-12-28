@@ -46,7 +46,6 @@ jobs:
       token_service: ${{ steps.plan.outputs.token_service }}
       audience: ${{ steps.plan.outputs.audience }}
       announce: ${{ steps.plan.outputs.announce }}
-      changelog_url: ${{ steps.notes.outputs.changelog_url }}
       discord_notes: ${{ steps.notes.outputs.discord_notes }}
       slack_notes: ${{ steps.notes.outputs.slack_notes }}
     steps:
@@ -296,7 +295,6 @@ jobs:
           nofail: false
           title: New ${{ github.repository }} version ${{ env.TAG }} published by ${{ inputs.requested_by || github.actor }}
           description: |
-            Release URL: ${{ env.RELEASE_URL }}
-            Click [here](${{ needs.plan.outputs.changelog_url }}) to view the change log.
-
             ${{ needs.plan.outputs.discord_notes || steps.release.outputs.body }}
+
+            Release URL: ${{ env.RELEASE_URL }}
