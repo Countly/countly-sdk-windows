@@ -367,6 +367,7 @@ namespace CountlySDK.CountlyCommon
             UtilityHelper.CountlyLogging("[CountlyBase] EndSessionInternal'");
 
             sessionRunning = false;
+            firstView = true;
 
             //report the duration of current view
             reportViewDuration();
@@ -998,10 +999,22 @@ namespace CountlySDK.CountlyCommon
                 return BoolTask(false);
             }
 
-            if (string.IsNullOrEmpty(Key)) {
+            if (UtilityHelper.IsNullOrEmptyOrWhiteSpace(Key)) {
                 UtilityHelper.CountlyLogging("[CountlyBase] RecordEvent : The event key can't be null or empty, the event is ignored", LogLevel.WARNING);
                 ModuleHealthCheck.Track("w701", "events");
                 return BoolTask(false);
+            }
+
+            if (Count < 1) {
+                UtilityHelper.CountlyLogging("[CountlyBase] RecordEvent : The count [" + Count + "] is below 1, 1 is used", LogLevel.WARNING);
+                ModuleHealthCheck.Track("w750", "events");
+                Count = 1;
+            }
+
+            if (Duration < 0) {
+                UtilityHelper.CountlyLogging("[CountlyBase] RecordEvent : The duration [" + Duration + "] is negative, it is ignored", LogLevel.WARNING);
+                ModuleHealthCheck.Track("w750", "events");
+                Duration = null;
             }
 
             CountlyConfig config = Configuration;
@@ -1399,7 +1412,14 @@ namespace CountlySDK.CountlyCommon
             Dictionary<string, string> segmentation = UtilityHelper.RemoveExtraSegments(customInfo, config.MaxSegmentationValues, "crashes");
             segmentation = UtilityHelper.FixSegmentKeysAndValues(segmentation, config.MaxKeyLength, config.MaxValueSize, "crashes");
 
-            ExceptionEvent eEvent = new ExceptionEvent(UtilityHelper.TrimKey(error, config.MaxKeyLength, "crashes", "w205"), UtilityHelper.ManipulateStackTrace(stackTrace, Configuration.MaxStackTraceLinesPerThread, Configuration.MaxStackTraceLineLength, "crashes") ?? string.Empty, unhandled, string.Join("\n", CrashBreadcrumbs.ToArray()), run, AppVersion, segmentation, DeviceData);
+            string breadcrumbs;
+            lock (sync) {
+                // the next crash report has only the ones that come after this one
+                breadcrumbs = string.Join("\n", CrashBreadcrumbs.ToArray());
+                CrashBreadcrumbs.Clear();
+            }
+
+            ExceptionEvent eEvent = new ExceptionEvent(UtilityHelper.TrimKey(error, config.MaxKeyLength, "crashes", "w205"), UtilityHelper.ManipulateStackTrace(stackTrace, Configuration.MaxStackTraceLinesPerThread, Configuration.MaxStackTraceLineLength, "crashes") ?? string.Empty, unhandled, breadcrumbs, run, AppVersion, segmentation, DeviceData);
 
             if (!unhandled) {
                 bool saveSuccess = true;
@@ -1986,7 +2006,7 @@ namespace CountlySDK.CountlyCommon
 
         /// <summary>
         /// Adds a breadcrumb the app recorded, cut to the value size limit; the oldest one is dropped when the breadcrumb limit is reached.
-        /// With "EnableTempConsentMode" it is ignored without the consent for crashes.
+        /// It is ignored without the consent for crashes.
         /// </summary>
         /// <param name="breadCrumb">breadcrumb text, must not be null</param>
         internal void AddCrashBreadCrumbInternal(string breadCrumb)
@@ -2012,7 +2032,7 @@ namespace CountlySDK.CountlyCommon
             }
 
             lock (sync) {
-                if (visit != currentVisit || (TempConsentMode && !IsConsentGiven(ConsentFeatures.Crashes))) {
+                if (visit != currentVisit || !IsConsentGiven(ConsentFeatures.Crashes)) {
                     return;
                 }
 
@@ -2816,6 +2836,7 @@ namespace CountlySDK.CountlyCommon
                     lock (sync) {
                         KeepOwnerOfRecordedData();
                         ForgetEventLinks();
+                        CrashBreadcrumbs.Clear();
                         idStored = DeviceData.SetPreferredDeviceIdMethod(DeviceIdMethodInternal.developerSupplied, newDeviceId);
                         if (TempConsentMode) {
                             // the answer was the one of the user before, and the settings can require the consent since then
@@ -3580,6 +3601,7 @@ namespace CountlySDK.CountlyCommon
                 }
             }
 
+            EndViewBeforeConsentRemoval(consentChanges);
             Dictionary<ConsentFeatures, bool> valuesToUpdate = new Dictionary<ConsentFeatures, bool>();
 
             //filter out those values that are changed
@@ -3626,6 +3648,35 @@ namespace CountlySDK.CountlyCommon
             }
         }
 
+        /// <summary>
+        /// Ends the running view when the changes remove the consent for views, while that consent still counts, because the end
+        /// of a view is recorded only with it. User details that lose their consent too are dropped before, as an event can save them.
+        /// </summary>
+        /// <param name="consentChanges">consent changes that are about to be applied</param>
+        private void EndViewBeforeConsentRemoval(Dictionary<ConsentFeatures, bool> consentChanges)
+        {
+            if (!RemovesConsent(consentChanges, ConsentFeatures.Views)) {
+                return;
+            }
+
+            if (RemovesConsent(consentChanges, ConsentFeatures.Users)) {
+                DropUserDetails();
+            }
+            reportViewDuration();
+        }
+
+        /// <summary>
+        /// Tells whether the changes remove a consent that is given now.
+        /// </summary>
+        /// <param name="consentChanges">consent changes that are about to be applied</param>
+        /// <param name="feature">feature to look at</param>
+        /// <returns>true when the feature has its consent and loses it</returns>
+        private bool RemovesConsent(Dictionary<ConsentFeatures, bool> consentChanges, ConsentFeatures feature)
+        {
+            bool isGiven;
+            return consentChanges.TryGetValue(feature, out isGiven) && !isGiven && IsConsentGiven(feature);
+        }
+
         private async Task ActionsOnConsentChanges(IEnumerable<KeyValuePair<ConsentFeatures, bool>> updatedConsents, ConsentChangedAction action)
         {
             //react to consent changes locally
@@ -3641,6 +3692,9 @@ namespace CountlySDK.CountlyCommon
                 //do special actions
                 switch (feature) {
                     case ConsentFeatures.Crashes:
+                        if (!isGiven) {
+                            lock (sync) { CrashBreadcrumbs.Clear(); }
+                        }
                         break;
                     case ConsentFeatures.Events:
                         CancelAllTimedEvents();
@@ -3793,8 +3847,9 @@ namespace CountlySDK.CountlyCommon
                 lastView = viewName;
                 lastViewAsGiven = viewNameAsGiven;
                 lastViewStart = timeHelper.GetUniqueUnixTime();
-                isFirstView = firstView;
-                firstView = false;
+                // a view outside a session is not the first one of any
+                isFirstView = firstView && sessionRunning;
+                firstView = firstView && !isFirstView;
                 previousViewId = currentViewId;
                 currentViewId = viewId;
                 lastViewId = viewId;

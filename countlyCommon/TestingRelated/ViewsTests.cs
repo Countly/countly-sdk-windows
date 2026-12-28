@@ -81,7 +81,7 @@ namespace TestProject_common
         public async Task RecordViewWithSegmentation_SendsSegmentationWithViewStart()
         {
             using (MockHttpServer server = new MockHttpServer()) {
-                await Countly.Instance.Init(ConfigWithServer(server));
+                await InitWithSession(ConfigWithServer(server));
 
                 bool result = await Countly.Instance.RecordView("Home", TestHelper.Segm("color", "red", "level", "3"));
 
@@ -96,7 +96,7 @@ namespace TestProject_common
         public async Task RecordViewWithSegmentation_IsNotAddedToViewEnd()
         {
             using (MockHttpServer server = new MockHttpServer()) {
-                await Countly.Instance.Init(ConfigWithServer(server));
+                await InitWithSession(ConfigWithServer(server));
 
                 await Countly.Instance.RecordView("Home", TestHelper.Segm("color", "red"));
                 await Countly.Instance.RecordView("Cart");
@@ -109,6 +109,30 @@ namespace TestProject_common
         }
 
         [Fact]
+        /// <summary>The first view of every session has the "start" key, and a view outside a session has none.</summary>
+        public async Task RecordView_FirstViewOfEachSession_HasStart()
+        {
+            using (MockHttpServer server = new MockHttpServer()) {
+                await Countly.Instance.Init(ConfigWithServer(server));
+                await Countly.Instance.RecordView("Before");
+                await Countly.Instance.SessionBegin();
+                await Countly.Instance.RecordView("Home");
+                await Countly.Instance.RecordView("Cart");
+                await Countly.Instance.SessionEnd();
+                await Countly.Instance.RecordView("Between");
+                await Countly.Instance.SessionBegin();
+                await Countly.Instance.RecordView("Offers");
+
+                List<CountlyEvent> starts = (await WaitForSentViews(server, 9)).Where(view => view.Duration == null).ToList();
+                AssertViewStart(starts[0], "Before");
+                AssertViewStart(starts[1], "Home", "start", "1");
+                AssertViewStart(starts[2], "Cart");
+                AssertViewStart(starts[3], "Between");
+                AssertViewStart(starts[4], "Offers", "start", "1");
+            }
+        }
+
+        [Fact]
         /// <summary>
         /// Every view is sent with its duration once the next one starts, also a view that started while the end of the one
         /// before it was still being sent.
@@ -116,7 +140,7 @@ namespace TestProject_common
         public async Task RecordView_EveryViewIsSentWithItsDuration()
         {
             using (MockHttpServer server = new MockHttpServer(_ => { Thread.Sleep(20); return null; })) {
-                await Countly.Instance.Init(ConfigWithServer(server));
+                await InitWithSession(ConfigWithServer(server));
 
                 string[] names = { "Home", "Cart", "Checkout", "Done" };
                 for (int i = 0; i < names.Length; i++) {
@@ -139,7 +163,7 @@ namespace TestProject_common
         public async Task RecordViewWithSegmentation_ReservedKeys_AreIgnored()
         {
             using (MockHttpServer server = new MockHttpServer()) {
-                await Countly.Instance.Init(ConfigWithServer(server));
+                await InitWithSession(ConfigWithServer(server));
                 Segmentation segmentation = TestHelper.Segm("name", "x", "visit", "x", "start", "x", "segment", "x", "color", "red");
 
                 await Countly.Instance.RecordView("Home", segmentation);
@@ -160,7 +184,7 @@ namespace TestProject_common
                 cc.MaxKeyLength = 5;
                 cc.MaxValueSize = 3;
                 cc.MaxSegmentationValues = 2;
-                await Countly.Instance.Init(cc);
+                await InitWithSession(cc);
 
                 await Countly.Instance.RecordView("Home", TestHelper.Segm("name", "x", "colour", "purple", "level", "high", "extra", "y"));
 
@@ -176,7 +200,7 @@ namespace TestProject_common
             using (MockHttpServer server = new MockHttpServer()) {
                 CountlyConfig cc = ConfigWithServer(server);
                 cc.MaxKeyLength = 5;
-                await Countly.Instance.Init(cc);
+                await InitWithSession(cc);
 
                 await Countly.Instance.RecordView("home😀s");
 
@@ -191,7 +215,7 @@ namespace TestProject_common
             using (MockHttpServer server = new MockHttpServer()) {
                 CountlyConfig cc = ConfigWithServer(server);
                 cc.MaxKeyLength = 5;
-                await Countly.Instance.Init(cc);
+                await InitWithSession(cc);
                 Segmentation segmentation = TestHelper.Segm("visits", "x", "startpage", "x", "colour", "red");
 
                 await Countly.Instance.RecordView("Home", segmentation);
@@ -208,7 +232,7 @@ namespace TestProject_common
         public async Task RecordViewWithSegmentation_NullOrEmpty_RecordsPlainView()
         {
             using (MockHttpServer server = new MockHttpServer()) {
-                await Countly.Instance.Init(ConfigWithServer(server));
+                await InitWithSession(ConfigWithServer(server));
 
                 Assert.True(await Countly.Instance.RecordView("Home", null));
                 Assert.True(await Countly.Instance.RecordView("Cart", new Segmentation()));
@@ -226,7 +250,7 @@ namespace TestProject_common
             using (MockHttpServer server = new MockHttpServer()) {
                 CountlyConfig cc = ConfigWithServer(server);
                 cc.MaxSegmentationValues = 1;
-                await Countly.Instance.Init(cc);
+                await InitWithSession(cc);
 
                 await Countly.Instance.RecordView("Home", TestHelper.Segm("color", null, "size", "big"));
 
@@ -242,7 +266,7 @@ namespace TestProject_common
             using (MockHttpServer server = new MockHttpServer()) {
                 CountlyConfig cc = ConfigWithServer(server);
                 cc.MaxSegmentationValues = 1;
-                await Countly.Instance.Init(cc);
+                await InitWithSession(cc);
                 Segmentation segmentation = TestHelper.Segm("name", "x", "color", "red", "size", "big");
 
                 await Countly.Instance.RecordView("Home", segmentation);
@@ -296,7 +320,7 @@ namespace TestProject_common
         {
             bool serverFails = true;
             using (MockHttpServer server = new MockHttpServer(body => Volatile.Read(ref serverFails) && body.Contains("events=") ? "{\"error\":\"unavailable\"}" : null)) {
-                await Countly.Instance.Init(ConfigWithServer(server));
+                await InitWithSession(ConfigWithServer(server));
 
                 bool result = await Countly.Instance.RecordView("Home", TestHelper.Segm("color", "red"));
 
@@ -319,7 +343,7 @@ namespace TestProject_common
         {
             CountlyConfig offline = TestHelper.GetConfig();
             offline.serverUrl = "http://127.0.0.1:1/";
-            await Countly.Instance.Init(offline);
+            await InitWithSession(offline);
 
             Assert.False(await Countly.Instance.RecordView("Home", TestHelper.Segm("color", "red")));
             await Countly.Instance.HaltInternal(false);
@@ -331,6 +355,15 @@ namespace TestProject_common
                 List<CountlyEvent> views = await WaitForSentViews(server, 1);
                 AssertViewStart(views[0], "Home", "start", "1", "color", "red");
             }
+        }
+
+        /// <summary>
+        /// Starts the SDK and then a session, as only a running session has a first view.
+        /// </summary>
+        private static async Task InitWithSession(CountlyConfig config)
+        {
+            await Countly.Instance.Init(config);
+            await Countly.Instance.SessionBegin();
         }
 
         /// <summary>
