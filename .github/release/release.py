@@ -195,20 +195,18 @@ def cmd_check_sources(args):
 
 
 def cmd_notes(args):
-    """Writes the link to the tag's changelog at the tag as changelog_url, and the tag's changelog section
-    clipped to fit each channel as discord_notes and slack_notes; leaves out both notes when the section is missing or
-    empty, so the announcement sends the GitHub release text."""
+    """Writes the tag's changelog section, clipped to fit each channel, as discord_notes and slack_notes; leaves out
+    both when the section is missing or empty, so the announcement sends the GitHub release text."""
     config, plan = read_plan(args.plan)
-    url = f"https://github.com/{config['repository']}/blob/{plan.tag}/{config['packages'][plan.packages[0].key].get('changelog', '')}"
-    outputs({"changelog_url": url})
     notes, _ = sources.release_notes(REPO_ROOT, plan, config)
     notes = notes.strip()
     if not notes:
         print(f"::warning::no changelog section for {plan.tag}, an announcement would send the GitHub release text")
         return
+    url = f"https://github.com/{config['repository']}/releases/tag/{plan.tag}"
     outputs({
         "discord_notes": sources.clip_notes(notes, DISCORD_NOTES_LIMIT, "..."),
-        "slack_notes": sources.clip_notes(notes, SLACK_NOTES_LIMIT, f"...\nFull changelog: {url}"),
+        "slack_notes": sources.clip_notes(notes, SLACK_NOTES_LIMIT, f"...\nRelease URL: {url}"),
     })
 
 
